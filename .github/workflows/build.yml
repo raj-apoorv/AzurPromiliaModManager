@@ -1,6 +1,8 @@
 name: Windows build check
 
 on:
+  push:
+    branches: [security/harden-mod-manager]
   pull_request:
   workflow_dispatch:
 
@@ -22,3 +24,10 @@ jobs:
       - run: npm ci
       - run: npm run build:dir
       - run: node scripts/check-release.js
+      - name: Upload Windows build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: AzurModManager-patched-Windows-x64
+          path: dist/win-unpacked/
+          if-no-files-found: error
+          retention-days: 14
