@@ -9,6 +9,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { verifyEngine } = require('../lib/launch-trust');
 
 const root = path.resolve(process.argv[2] || path.join(__dirname, '..', 'dist', 'win-unpacked'));
 
@@ -35,12 +36,7 @@ ok(fs.existsSync(eng), 'engine 目录存在');
 
 const d3d11 = path.join(eng, 'd3d11.dll');
 ok(fs.existsSync(d3d11), 'd3d11.dll 存在');
-if (fs.existsSync(d3d11)) {
-  const hash = require('crypto').createHash('sha256').update(fs.readFileSync(d3d11)).digest('hex');
-  ok(hash === '7d8b4bcba846a1883758a085c5e1190dcc1f6235bdb9d557b03adfcd703f9764',
-    'd3d11.dll SHA-256 与预期一致', hash);
 
-}
 
 ok(fs.existsSync(path.join(eng, '3dmloader.dll')), '3dmloader.dll 存在');
 ok(fs.existsSync(path.join(eng, 'd3dx.ini')), 'd3dx.ini 存在');
@@ -97,7 +93,13 @@ if (fs.existsSync(asarPath)) {
   }
 }
 
-console.log(`\n${'='.repeat(50)}`);
-console.log(`  通过 ${pass} / 失败 ${fail}`);
-console.log(`${'='.repeat(50)}`);
-process.exitCode = fail ? 1 : 0;
+// Use the same integrity check as the modded launch, including the Lua runtime.
+verifyEngine(eng, true).then(
+  () => ok(true, '内置引擎及 AzurLua 文件校验通过'),
+  error => ok(false, '内置引擎文件校验失败', error.message),
+).finally(() => {
+  console.log(`\n${'='.repeat(50)}`);
+  console.log(`  通过 ${pass} / 失败 ${fail}`);
+  console.log(`${'='.repeat(50)}`);
+  process.exitCode = fail ? 1 : 0;
+});

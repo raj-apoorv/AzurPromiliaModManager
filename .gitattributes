@@ -1,0 +1,3 @@
+# Preserve the exact bytes used for bundled engine verification.
+bundle/engine/AzurLua/runtime/bootstrap.lua text eol=lf
+bundle/engine/APMI/main.ini text eol=lf
