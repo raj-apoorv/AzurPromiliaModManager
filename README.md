@@ -291,6 +291,24 @@ v0.1.0 已修复。仓库现在在 `exe 同级目录\mods\`。
 
 ---
 
+## 界面语言 / Language
+
+设置 → 外观 → 「界面语言 / Language」可选 跟随系统 / 简体中文 / English，切换后界面会重新加载。
+默认显示英文，可切换为简体中文或跟随系统。
+
+English is the default. The language setting under **Settings → Appearance → Language** also offers Simplified Chinese and Follow system. The window reloads after switching.
+
+Selecting or dropping a mod opens a review before import. The review checks folders and ZIP files for scripts, executable files, and unusual configuration references. The review also tells you when the checker reaches its limits or cannot preview an archive. Choose **Continue import** to use the original importer with the selected files.
+
+**给开发者：**
+
+- 源码里的中文原文就是翻译的 key：`t('需要管理员权限')`；带变量时用 `t('已导入 {0} 个 Mod', n)`。
+  中文界面直接用原文，英文在 `lib/locales/en.json`，查不到时退回中文。实现见 `lib/i18n.js`。
+- `ui/index.html` 里的静态文字不用改，启动时由 `ui/app.js` 的 `translateStatic()` 按 `en.json` 替换。
+- 新增或修改了界面文字后跑一次 `node scripts/check-i18n.js`，会列出缺英文翻译的 key、没包 `t()` 的中文和不再使用的条目。
+- 主进程（`main.js`、`lib/`）里不要在模块顶层调用 `t()`：语言是启动后才设定的，而且可以随时切换。
+- 加新语言：放一个 `lib/locales/<代码>.json`，再在 `lib/i18n.js` 的 `LANGS` 里加一行。
+
 ## 从源码运行
 
 需要 Node.js 18+。

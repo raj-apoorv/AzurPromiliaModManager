@@ -2,8 +2,11 @@
 
 const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, Menu } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
 const fs = require('fs');
 const core = require('./lib/core');
+const i18n = require('./lib/i18n');
+const { t } = i18n;
 
 let win = null;
 
@@ -133,7 +136,8 @@ function registerHotkeys() {
   }).catch(() => {});
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  await initLanguage();
   nativeTheme.themeSource = 'light';
   Menu.setApplicationMenu(null);   // 移除原生菜单栏
   createWindow();
@@ -156,6 +160,42 @@ app.on('window-all-closed', () => {
 // IPC：状态与发现
 // ─────────────────────────────────────────────────────────────
 
+// ── 界面语言 ─────────────────────────────────
+
+let langSetting = 'en';
+const uiUrl = pathToFileURL(path.join(__dirname, 'ui', 'index.html')).href;
+
+function isOwnUiEvent(event) {
+  return win && event.sender === win.webContents && event.senderFrame?.parent === null &&
+    event.senderFrame.url === uiUrl;
+}
+
+async function initLanguage() {
+  try {
+    const st = await core.loadState();
+    const savedLanguage = st.settings?.language;
+    if (['en', 'zh-CN', 'auto'].includes(savedLanguage)) langSetting = savedLanguage;
+  } catch { /* 用默认 */ }
+  i18n.setLang(i18n.resolveLang(langSetting, app.getLocale()));
+}
+
+// 预加载脚本同步取当前语言
+ipcMain.on('i18n:get', (e) => {
+  e.returnValue = isOwnUiEvent(e)
+    ? { lang: i18n.getLang(), setting: langSetting }
+    : { lang: 'en', setting: 'en' };
+});
+
+ipcMain.handle('i18n:set', async (event, setting) => {
+  if (!isOwnUiEvent(event) || !['en', 'zh-CN', 'auto'].includes(setting)) return i18n.getLang();
+  langSetting = setting;
+  const st = await core.loadState();
+  st.settings = { ...(st.settings || {}), language: langSetting };
+  await core.saveState(st);
+  i18n.setLang(i18n.resolveLang(langSetting, app.getLocale()));
+  return i18n.getLang();
+});
+
 ipcMain.handle('state:load', async () => await core.loadState());
 
 ipcMain.handle('state:save', async (_e, state) => {
@@ -171,9 +211,9 @@ ipcMain.handle('game:discover', async () => {
 // 避免「一个目录里有崩溃处理器、反作弊服务等多个 exe，该注入哪个」的歧义
 ipcMain.handle('game:pick', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: '选择游戏 exe（AzurPromilia.exe / AzurPromiliaJP.exe / AzurPromiliaTC.exe）',
+    title: t('选择游戏 exe（AzurPromilia.exe / AzurPromiliaJP.exe / AzurPromiliaTC.exe）'),
     properties: ['openFile'],
-    filters: [{ name: '游戏主程序 exe', extensions: ['exe'] }],
+    filters: [{ name: t('游戏主程序 exe'), extensions: ['exe'] }],
   });
   if (r.canceled || !r.filePaths.length) return null;
 
@@ -190,22 +230,23 @@ ipcMain.handle('game:pick', async () => {
     if (alt) {
       await dialog.showMessageBox(win, {
         type: 'info',
-        title: '已自动换成真正的主程序',
-        message: `你选的是 ${exeName}，它不是游戏主程序。`,
-        detail: `这个目录里的主程序是 ${path.basename(alt)}，已经按它设置好了，可以直接用。`,
-        buttons: ['好'],
+        title: t('已自动换成真正的主程序'),
+        message: t('你选的是 {0}，它不是游戏主程序。', exeName),
+        detail: t('这个目录里的主程序是 {0}，已经按它设置好了，可以直接用。', path.basename(alt)),
+        buttons: [t('好')],
       });
       return dir;
     }
 
     // 防呆第二层：目录里也没有已知主程序 —— 说清楚，别让人干瞪眼
     const region = detectRegion(dir);
-    const where = region ? `「${region.label}」目录` : '所选目录';
+    const where = region ? t('「{0}」目录', t(region.label)) : t('所选目录');
     throw new Error(
-      `${where}里没有认识的游戏主程序。\n` +
-      `你选的是：${exeName}\n` +
-      `认识的有：${GAME_EXE_NAMES.join(' / ')}\n` +
-      `请进到游戏目录里，选那个图标是游戏图标、体积最大的 exe。`
+      t('{0}里没有认识的游戏主程序。\n' +
+        '你选的是：{1}\n' +
+        '认识的有：{2}\n' +
+        '请进到游戏目录里，选那个图标是游戏图标、体积最大的 exe。',
+        where, exeName, GAME_EXE_NAMES.join(' / '))
     );
   }
 
@@ -267,17 +308,57 @@ ipcMain.handle('mods:importPaths', async (e, { paths, onDup }) => {
       all.errors.push(...r.errors);
     } catch (err) {
       all.errors.push({ src: p, error: err.message });
-      send(`✗ ${p}：${err.message}`);
+      send(t('✗ {0}：{1}', p, err.message));
     }
   }
 
   // 导入后自动部署
   if (all.imported.length) {
-    send('部署到引擎…');
+    send(t('部署到引擎…'));
     await mods.deployRepo({ log: send });
   }
 
   return all;
+});
+
+ipcMain.handle('mods:reviewImport', async (event, request) => {
+  const paths = request?.paths;
+  if (!isOwnUiEvent(event) || !Array.isArray(paths) ||
+      !paths.length || paths.some(file => typeof file !== 'string')) return false;
+
+  const { reviewImport } = require('./lib/import-review');
+  const lines = [];
+  let flagged = false;
+  for (const file of paths.slice(0, 16)) {
+    const review = await reviewImport(file);
+    const name = path.basename(file).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').slice(0, 160);
+    const notes = [];
+    if (review.executables) notes.push(t('发现 {0} 个可执行文件或启动脚本。', review.executables));
+    if (review.lua) notes.push(t('发现 {0} 个 Lua 脚本。', review.lua));
+    if (review.externalReferences) notes.push(t('发现配置引用了外部路径或加载器设置。'));
+    if (review.codeReferences) notes.push(t('脚本引用了文件访问或命令执行相关 API。'));
+    if (review.htmlReferences) notes.push(t('配置或脚本含有 HTML 脚本标记。'));
+    if (review.links) notes.push(t('发现链接、重定向或不安全路径。'));
+    if (review.partial) notes.push(t('已达到检查上限，仅检查了部分内容。'));
+    if (review.skipped) notes.push(t('无法预览此包的全部内容。'));
+    if (notes.length) flagged = true;
+    lines.push(name + '\n' + t('检查了 {0} 个文件，其中 {1} 个是 INI 配置。', review.files, review.ini)
+      + (notes.length ? '\n' + notes.join(' ') : ''));
+  }
+  if (paths.length > 16) {
+    flagged = true;
+    lines.push(t('本次预览仅检查了前 {0} 个选项。', 16));
+  }
+  const result = await dialog.showMessageBox(win, {
+    type: flagged ? 'warning' : 'info',
+    title: t('安装前 Mod 检查'),
+    message: t('文件检查只能提示潜在风险。'),
+    detail: lines.join('\n\n'),
+    buttons: [t('取消'), t('继续导入')],
+    defaultId: flagged ? 0 : 1,
+    cancelId: 0,
+  });
+  return result.response === 1;
 });
 
 // 导入前检查重复
@@ -297,9 +378,9 @@ ipcMain.handle('mods:checkImport', async (_e, { paths }) => {
 // 按钮导入：选文件夹或 zip
 ipcMain.handle('mods:pickImport', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: '选择 Mod（文件夹或 zip 压缩包）',
+    title: t('选择 Mod（文件夹或 zip 压缩包）'),
     properties: ['openFile', 'openDirectory', 'multiSelections'],
-    filters: [{ name: 'Mod 压缩包', extensions: ['zip'] }],
+    filters: [{ name: t('Mod 压缩包'), extensions: ['zip'] }],
   });
   if (r.canceled || !r.filePaths.length) return null;
   return r.filePaths;
@@ -338,12 +419,12 @@ ipcMain.handle('mods:toggle', async (_e, { mod, enabled }) => {
 ipcMain.handle('mods:remove', async (_e, { mod }) => {
   const r = await dialog.showMessageBox(win, {
     type: 'warning',
-    buttons: ['取消', '删除'],
+    buttons: [t('取消'), t('删除')],
     defaultId: 0,
     cancelId: 0,
-    title: '确认删除',
-    message: `确定删除 Mod「${mod.name}」？`,
-    detail: mod.path + '\n\n会同时从仓库和引擎目录删除。',
+    title: t('确认删除'),
+    message: t('确定删除 Mod「{0}」？', mod.name),
+    detail: mod.path + t('\n\n会同时从仓库和引擎目录删除。'),
   });
   if (r.response !== 1) return false;
   await core.removeMod(null, mod);
@@ -408,7 +489,7 @@ ipcMain.handle('app:openDoc', async (_e, kind) => {
       }
     }
   }
-  return { ok: false, detail: '找不到文件，可能安装不完整' };
+  return { ok: false, detail: t('找不到文件，可能安装不完整') };
 });
 
 ipcMain.handle('mods:reload', async (e) => {
@@ -424,7 +505,7 @@ ipcMain.handle('mods:reload', async (e) => {
 // 选择一个 DLL 文件
 ipcMain.handle('dialog:pickDll', async (_e, title) => {
   const r = await dialog.showOpenDialog(win, {
-    title: title || '选择 DLL',
+    title: title || t('选择 DLL'),
     properties: ['openFile'],
     filters: [{ name: 'DLL', extensions: ['dll'] }],
   });
@@ -448,7 +529,7 @@ ipcMain.handle('debug:set', async (_e, on) => {
 // 导出 / 导入配置
 ipcMain.handle('config:export', async () => {
   const r = await dialog.showSaveDialog(win, {
-    title: '导出配置',
+    title: t('导出配置'),
     defaultPath: 'azur-mod-manager-config.json',
     filters: [{ name: 'JSON', extensions: ['json'] }],
   });
@@ -466,7 +547,7 @@ ipcMain.handle('config:export', async () => {
 
 ipcMain.handle('config:import', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: '导入配置',
+    title: t('导入配置'),
     properties: ['openFile'],
     filters: [{ name: 'JSON', extensions: ['json'] }],
   });
@@ -476,10 +557,10 @@ ipcMain.handle('config:import', async () => {
   try {
     data = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
   } catch (e) {
-    throw new Error('配置文件不是有效 JSON');
+    throw new Error(t('配置文件不是有效 JSON'));
   }
   if (!data || data._type !== 'azur-mod-manager-config') {
-    throw new Error('不是本程序导出的配置文件');
+    throw new Error(t('不是本程序导出的配置文件'));
   }
 
   const st = await core.loadState();
@@ -514,31 +595,34 @@ ipcMain.handle('game:launch', async (_e, gameDir) => {
 
 // 直接启动并注入（工具箱同款：CreateProcess 挂起 → 注入 → 恢复）
 ipcMain.handle('game:launchInjected', async (e, { gameDir, useAzurLua, verifyMs }) => {
+  const launchText = i18n.translateLaunchText;
   const send = (msg) => e.sender.send('deploy:log', msg);
-  send('── 启动并注入 ──');
+  send(t('── 启动并注入 ──'));
   try {
     const r = await core.launchGameInjected(gameDir, {
       useAzurLua,
       verifyMs,
-      onProgress: send,
+      onProgress: (msg) => send(launchText(msg)),
     });
     for (const s of r.steps) {
-      if (s.error) send(`  ✗ ${s.step} ${s.file || ''}: ${s.error}`);
+      if (s.error) send(`  ✗ ${s.step} ${s.file || ''}: ${launchText(s.error)}`);
       else send(`  ✓ ${s.step} ${s.file || ''} ${s.ms ? s.ms + 'ms' : ''} ${s.base || ''}`);
     }
-    if (r.logFile) send(`✓ ${r.logFile.path.split(/[\\/]/).pop()} 已刷新 (${r.logFile.size} B)`);
-    send(r.alive ? '✓ 游戏仍在运行' : '✗ 游戏已退出');
-    if (r.detail) send(r.detail);
+    if (r.logFile) send(t('✓ {0} 已刷新 ({1} B)', r.logFile.path.split(/[\\/]/).pop(), r.logFile.size));
+    send(r.alive ? t('✓ 游戏仍在运行') : t('✗ 游戏已退出'));
+    if (r.detail) send(launchText(r.detail));
 
     const state = await core.loadState();
     state.gameDir = gameDir;
     state.lastLaunch = new Date().toISOString();
     await core.saveState(state);
 
-    return { ok: true, ...r };
+    return { ok: true, ...r, detail: launchText(r.detail) };
   } catch (err) {
-    send('✗ ' + err.message);
-    return { ok: false, error: err.message, blockers: err.blockers || null };
+    const error = launchText(err.message);
+    send('✗ ' + error);
+    const blockers = err.blockers?.map(b => ({ ...b, title: launchText(b.title), detail: launchText(b.detail) }));
+    return { ok: false, error, blockers: blockers || null };
   }
 });
 
