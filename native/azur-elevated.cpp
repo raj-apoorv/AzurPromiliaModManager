@@ -84,7 +84,10 @@ bool TrustedOwner(PSID sid) {
   return EqualSid(sid, memory.value) != FALSE;
 }
 
-bool Protected(const fs::path& file) {
+constexpr DWORD kChangeIdentity = DELETE | WRITE_DAC | WRITE_OWNER | FILE_DELETE_CHILD;
+constexpr DWORD kChangeContents = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES;
+
+bool Protected(const fs::path& file, DWORD prohibited = kChangeIdentity | kChangeContents) {
   Handle handle(CreateFileW(file.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
       FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
@@ -93,6 +96,12 @@ bool Protected(const fs::path& file) {
   if (!GetFileInformationByHandle(handle.value, &info) ||
       (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
   if (!(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && info.nNumberOfLinks != 1) return false;
+  std::wstring resolved(32768, L'\0');
+  const auto length = GetFinalPathNameByHandleW(handle.value, resolved.data(), static_cast<DWORD>(resolved.size()),
+      FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+  if (!length || length >= resolved.size()) return false;
+  resolved.resize(length);
+  if (resolved.rfind(LR"(\\?\)", 0) != 0 || !Equal(resolved.substr(4), file.wstring())) return false;
 
   PSID owner = nullptr;
   PACL dacl = nullptr;
@@ -105,8 +114,6 @@ bool Protected(const fs::path& file) {
 
   // Program Files descendants must be immutable to standard users. The contents
   // are checked individually because inheritance can be overridden.
-  constexpr DWORD write = DELETE | WRITE_DAC | WRITE_OWNER | FILE_WRITE_DATA |
-      FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | FILE_DELETE_CHILD;
   GENERIC_MAPPING types{FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS};
   for (DWORD i = 0; i < dacl->AceCount; ++i) {
     void* entry = nullptr;
@@ -120,7 +127,7 @@ bool Protected(const fs::path& file) {
     DWORD mask = ace->Mask;
     MapGenericMask(&mask, &types);
     PSID trustee = &ace->SidStart;
-    if ((mask & write) && (!IsValidSid(trustee) || !TrustedOwner(trustee))) return false;
+    if ((mask & prohibited) && (!IsValidSid(trustee) || !TrustedOwner(trustee))) return false;
   }
   return true;
 }
@@ -141,6 +148,24 @@ void RequireProtectedUnder(const fs::path& root, const fs::path& file) {
     }
   }
   throw Error{L"Administrator launch requires a protected location under Program Files."};
+}
+
+void RequireProtectedGamePath(const fs::path& file) {
+  const fs::path volume = file.root_path();
+  DWORD flags = 0;
+  // Creating an unrelated sibling at the drive root does not allow replacing
+  // a protected game directory. The root still must protect its ACL and children.
+  if (GetDriveTypeW(volume.c_str()) != DRIVE_FIXED ||
+      !GetVolumeInformationW(volume.c_str(), nullptr, 0, nullptr, nullptr, &flags, nullptr, 0) ||
+      !(flags & FILE_PERSISTENT_ACLS) ||
+      !Protected(volume, kChangeIdentity | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA)) {
+    throw Error{L"The game must be on a protected local Windows volume with persistent file permissions."};
+  }
+  std::vector<fs::path> chain;
+  for (fs::path current = file; current != volume && !current.empty(); current = current.parent_path()) {
+    chain.push_back(current);
+  }
+  for (auto part = chain.rbegin(); part != chain.rend(); ++part) RequireProtected(*part);
 }
 
 void RequireProtectedTree(const fs::path& root) {
@@ -331,7 +356,7 @@ std::vector<wchar_t> GameEnvironment() {
 
 int StartGame(const fs::path& game, const fs::path& engine, const std::wstring& gameHash, bool useLua) {
   const auto programFiles = ProgramFiles();
-  RequireProtectedUnder(programFiles, game);
+  RequireProtectedGamePath(game);
   RequireProtectedTree(game.parent_path());
   RequireProtectedUnder(programFiles, engine);
   RequireProtectedTree(engine);
@@ -424,7 +449,7 @@ int wmain(int argc, wchar_t** argv) {
     RequireProtectedUnder(root, helper);
     if (mode == L"--request") {
       if (IsElevated()) return kInvalidRequest;
-      RequireProtectedUnder(root, game);
+      RequireProtectedGamePath(game);
       return AskWindows(helper, game, hash, variant == L"lua");
     }
     if (!IsElevated()) return kInvalidRequest;

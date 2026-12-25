@@ -60,6 +60,4 @@ foreach ($mode in '--request', '--elevated') {
   $result = Start-Process -FilePath $helper -ArgumentList $arguments -Wait -PassThru -NoNewWindow
   if ($result.ExitCode -ne 5) { throw "Writable companion was not rejected (exit $($result.ExitCode))." }
 }
-$zip = Join-Path $output 'AzurModCompanion-Windows-x64.zip'
-Compress-Archive -LiteralPath $companion -DestinationPath $zip -Force
 Write-Host "Built companion with SHA-256 $hash"
