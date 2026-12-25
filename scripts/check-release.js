@@ -77,6 +77,11 @@ if (fs.existsSync(asarPath)) {
     const headerSize = buf.readUInt32LE(12);
     const header = JSON.parse(buf.toString('utf8', 16, 16 + headerSize));
     const base = Math.ceil((16 + headerSize) / 4) * 4;
+    const english = header.files?.lib?.files?.locales?.files?.['en.json'];
+    const localeBase = base + Number(english?.offset);
+    const catalog = english?.size > 0 && Number.isFinite(localeBase)
+      ? JSON.parse(buf.toString('utf8', localeBase, localeBase + english.size)) : {};
+    ok(catalog['界面语言 / Language'] === 'Language', '已打包英文界面');
     let pk = null;
     for (const [k, v] of Object.entries(header.files || {})) {
       if (k === 'package.json' && !v.files) pk = v;

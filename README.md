@@ -233,6 +233,23 @@ v0.1.0 已修复。仓库现在在 `exe 同级目录\mods\`。
 
 ---
 
+## 界面语言 / Language
+
+设置 → 外观 → 「界面语言 / Language」可选 跟随系统 / 简体中文 / English，切换后界面会重新加载。
+默认显示英文。「跟随系统」在中文系统显示中文，其他系统显示英文。
+
+Choose English under **Settings → Appearance → Language**. In Chinese, open **设置 → 外观 → 界面语言 / Language**. The interface reloads when you switch.
+English is the default. Choose Follow system to use Simplified Chinese on a Chinese-language system and English on other systems.
+
+**给开发者：**
+
+- 源码里的中文原文就是翻译的 key：`t('普通用户模式')`；带变量时用 `t('已导入 {0} 个 Mod', n)`。
+  中文界面直接用原文，英文在 `lib/locales/en.json`，查不到时退回中文。实现见 `lib/i18n.js`。
+- `ui/index.html` 里的静态文字不用改，启动时由 `ui/app.js` 的 `translateStatic()` 按 `en.json` 替换。
+- 新增或修改了界面文字后跑一次 `node scripts/check-i18n.js`，会列出缺英文翻译的 key、没包 `t()` 的中文和不再使用的条目。
+- 主进程（`main.js`、`lib/`）里不要在模块顶层调用 `t()`：语言是启动后才设定的，而且可以随时切换。
+English translation adapted from [Nur Zaman’s upstream pull request](https://github.com/ziHeng27-3/AzurPromiliaModManager/pull/1).
+
 ## 从源码运行
 
 需要 Windows x64 和 Node.js 22.12 或更新版本。

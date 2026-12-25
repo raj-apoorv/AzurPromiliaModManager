@@ -1,8 +1,10 @@
 'use strict';
 
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
-
 contextBridge.exposeInMainWorld('api', {
+  getLanguage: () => ipcRenderer.invoke('language:load'),
+  setLanguage: (setting) => ipcRenderer.invoke('language:set', setting),
+
   // 状态
   loadState: () => ipcRenderer.invoke('state:load'),
   saveState: (s) => ipcRenderer.invoke('state:save', s),

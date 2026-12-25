@@ -107,7 +107,7 @@
             <div class="li-hint">不确定选哪个？看 Mod 卡片左上角：<b>AZURLUA</b> 的选第二项，<b>3DMIGOTO</b> 的选第一项。</div>
             <button class="launch-item" data-mode="direct">
               <div class="li-title">启动并注入 <span class="li-tag">外观 Mod</span></div>
-              <div class="li-desc">只加载改模型/贴图的 Mod。启动时会弹一次 UAC，要点「是」</div>
+              <div class="li-desc">只加载改模型或贴图的 Mod。以普通用户身份启动。</div>
             </button>
             <button class="launch-item" data-mode="direct-lua">
               <div class="li-title">启动并注入 + AzurLua <span class="li-tag warn">兼容全部</span></div>
@@ -164,7 +164,7 @@
           <div class="empty-steps">
             <div class="empty-step"><b>1</b> 拖进来</div>
             <div class="empty-step"><b>2</b> 点「启动游戏」</div>
-            <div class="empty-step"><b>3</b> UAC 弹窗点「是」</div>
+            <div class="empty-step"><b>3</b> 只启用可信的 Mod</div>
           </div>
         </div>
       </div>
@@ -398,6 +398,16 @@
 
         <div class="panel-row">
           <div class="panel-label">
+            <label class="label-main" for="setLanguage">界面语言 / Language</label>
+            <div class="label-sub">切换后界面会重新加载</div>
+          </div>
+          <div class="panel-control">
+            <select class="input-select" id="setLanguage"></select>
+          </div>
+        </div>
+
+        <div class="panel-row">
+          <div class="panel-label">
             <div class="label-main">记住窗口大小</div>
             <div class="label-sub">下次打开恢复上次的位置和尺寸</div>
           </div>
@@ -507,7 +517,7 @@
         <div class="about-block">
           <h3>需要知道的事</h3>
           <ul>
-            <li>注入需要管理员权限，每次启动都会弹一次 UAC</li>
+            <li>管理器以普通用户身份启动游戏。需要管理员权限的游戏请用官方启动器。</li>
             <li>游戏更新后，加载器或 AzurLua 可能需要跟着更新，否则 Mod 不生效</li>
             <li>蓝色星原是在线游戏，第三方模块的使用需要你自己判断风险</li>
             <li>本工具不做修改数值、自动战斗一类的事，只改渲染与界面</li>

@@ -7,6 +7,8 @@ const { pathToFileURL } = require('url');
 const { identifyGame, verifyGame } = require('./lib/launch-trust');
 const { localFile, resolveInside, samePath, readSmallText } = require('./lib/safe-path');
 const core = require('./lib/core');
+const i18n = require('./lib/i18n');
+const { t } = i18n;
 
 let win = null;
 let injectedGame = null;
@@ -21,7 +23,7 @@ function ownFrame(event) {
 
 function handle(channel, fn) {
   ipcMain.handle(channel, (event, ...args) => {
-    if (!ownFrame(event)) throw new Error('请求来源无效');
+    if (!ownFrame(event)) throw new Error(t('请求来源无效'));
     return fn(event, ...args);
   });
 }
@@ -34,7 +36,7 @@ function listen(channel, fn) {
 
 async function selectedGame() {
   const { game } = await core.loadState();
-  if (!game) throw new Error('请先选择游戏主程序');
+  if (!game) throw new Error(t('请先选择游戏主程序'));
   return game;
 }
 
@@ -84,7 +86,9 @@ function createWindow() {
   });
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', event => event.preventDefault());
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url !== uiUrl) event.preventDefault();
+  });
   win.webContents.on('will-attach-webview', event => event.preventDefault());
   win.loadFile(uiFile);
 
@@ -180,11 +184,13 @@ function registerHotkeys() {
 const ownsInstance = app.requestSingleInstanceLock();
 if (!ownsInstance) app.quit();
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (!ownsInstance) return;
+  const { settings } = await core.loadState();
+  i18n.setLang(i18n.resolveLang(settings.language, app.getLocale()));
   try {
     if (process.platform === 'win32' && require('./lib/win32').isElevated()) {
-      throw new Error('请以普通用户权限打开管理器。');
+      throw new Error(t('请以普通用户权限打开管理器。'));
     }
   } catch (error) {
     dialog.showErrorBox('Azur Mod Manager', error.message);
@@ -213,6 +219,17 @@ app.on('window-all-closed', () => {
 // IPC：状态与发现
 // ─────────────────────────────────────────────────────────────
 
+handle('language:load', async () => {
+  const { settings } = await core.loadState();
+  return { lang: i18n.getLang(), setting: settings.language, messages: i18n.messages() };
+});
+
+handle('language:set', async (_event, setting) => {
+  if (!i18n.choices.includes(setting)) throw new Error(t('不支持此界面语言'));
+  await core.updateState(state => { state.settings.language = setting; });
+  i18n.setLang(i18n.resolveLang(setting, app.getLocale()));
+});
+
 handle('state:load', async () => {
   const { gameDir, lastLaunch, settings } = await core.loadState();
   return { gameDir, lastLaunch, settings };
@@ -220,15 +237,16 @@ handle('state:load', async () => {
 
 handle('state:save', async (_event, settings) => {
   const clean = core.filterSettings(settings);
+  delete clean.language;
   const updated = await core.updateState(st => Object.assign(st.settings, clean));
   return updated.settings;
 });
 
 handle('game:pick', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: '选择官方游戏主程序（非 Mod 中的文件）',
+    title: t('选择官方游戏主程序（非 Mod 中的文件）'),
     properties: ['openFile'],
-    filters: [{ name: '游戏主程序', extensions: ['exe'] }],
+    filters: [{ name: t('游戏主程序'), extensions: ['exe'] }],
   });
   if (r.canceled || !r.filePaths.length) return null;
   const game = await identifyGame(r.filePaths[0]);
@@ -255,10 +273,10 @@ handle('game:clean', async () => mutate(async () => {
   if (!files.length) return { removed: [] };
   const choice = await dialog.showMessageBox(win, {
     type: 'warning',
-    title: '清理游戏目录',
-    message: '将下列文件移入回收站？',
+    title: t('清理游戏目录'),
+    message: t('将下列文件移入回收站？'),
     detail: files.join('\n'),
-    buttons: ['取消', '移入回收站'],
+    buttons: [t('取消'), t('移入回收站')],
     defaultId: 0,
     cancelId: 0,
   });
@@ -288,7 +306,7 @@ handle('repo:info', async () => ({
 handle('repo:open', async () => {
   const d = mods.defaultRepoDir();
   fs.mkdirSync(d, { recursive: true });
-  if (!samePath(d, fs.realpathSync(d))) throw new Error('仓库目录无效');
+  if (!samePath(d, fs.realpathSync(d))) throw new Error(t('仓库目录无效'));
   shell.openPath(d);
   return true;
 });
@@ -306,15 +324,15 @@ const importSelections = new Map();
 function authorizeImport(file) {
   if (typeof file !== 'string' || !path.isAbsolute(file) ||
       (process.platform === 'win32' && !/^[A-Za-z]:\\/.test(file))) {
-    throw new Error('请选择本地 Mod 文件');
+    throw new Error(t('请选择本地 Mod 文件'));
   }
   const absolute = path.resolve(file);
-  if (!samePath(absolute, fs.realpathSync(absolute))) throw new Error('不支持链接路径');
+  if (!samePath(absolute, fs.realpathSync(absolute))) throw new Error(t('不支持链接路径'));
   const now = Date.now();
   for (const [item, expires] of importSelections) {
     if (expires < now) importSelections.delete(item);
   }
-  if (importSelections.size >= 100) throw new Error('一次选择的文件太多');
+  if (importSelections.size >= 100) throw new Error(t('一次选择的文件太多'));
   importSelections.set(absolute, now + 15 * 60 * 1000);
   return absolute;
 }
@@ -322,7 +340,7 @@ function authorizeImport(file) {
 function authorizedPaths(paths, consume) {
   if (!Array.isArray(paths) || !paths.length || paths.length > 50 ||
       !paths.every(p => importSelections.get(p) > Date.now())) {
-    throw new Error('请重新选择要导入的 Mod');
+    throw new Error(t('请重新选择要导入的 Mod'));
   }
   const unique = [...new Set(paths)];
   if (consume) for (const p of unique) importSelections.delete(p);
@@ -332,7 +350,7 @@ function authorizedPaths(paths, consume) {
 handle('mods:authorizeDrop', async (_event, file) => authorizeImport(file));
 
 handle('mods:importPaths', async (event, { paths, onDup }) => mutate(async () => {
-  if (!['skip', 'rename', 'replace'].includes(onDup)) throw new Error('导入选项无效');
+  if (!['skip', 'rename', 'replace'].includes(onDup)) throw new Error(t('导入选项无效'));
   const send = msg => event.sender.send('deploy:log', msg);
   const all = { imported: [], skipped: [], errors: [] };
   for (const selected of authorizedPaths(paths, true)) {
@@ -358,9 +376,9 @@ handle('mods:checkImport', async (_event, { paths }) => mutate(async () => {
 
 handle('mods:pickImport', async () => {
   const result = await dialog.showOpenDialog(win, {
-    title: '选择 Mod（文件夹或 ZIP 压缩包）',
+    title: t('选择 Mod（文件夹或 ZIP 压缩包）'),
     properties: ['openFile', 'openDirectory', 'multiSelections'],
-    filters: [{ name: 'Mod 压缩包', extensions: ['zip'] }],
+    filters: [{ name: t('Mod 压缩包'), extensions: ['zip'] }],
   });
   if (result.canceled || !result.filePaths.length) return null;
   return result.filePaths.slice(0, 50).map(authorizeImport);
@@ -380,17 +398,17 @@ handle('mods:detail', async (_event, folder) => {
 });
 
 handle('mods:toggle', async (_event, { folder, enabled }) => mutate(async () => {
-  if (typeof enabled !== 'boolean') throw new Error('开关值无效');
+  if (typeof enabled !== 'boolean') throw new Error(t('开关值无效'));
   const mod = await core.findRepoMod(folder);
   if (enabled) {
     const result = await dialog.showMessageBox(win, {
       type: 'warning',
-      title: '启用 Mod',
-      message: '只启用你信任的 Mod',
+      title: t('启用 Mod'),
+      message: t('只启用你信任的 Mod'),
       detail: mod.name + (mod.type === 'azurlua'
-        ? '\n此 Mod 的 Lua 脚本可以在游戏进程内运行并调用游戏 API。'
-        : '\n此 Mod 的配置会由游戏进程中的 3DMigoto 读取。'),
-      buttons: ['取消', '启用'],
+        ? t('\n此 Mod 的 Lua 脚本可以在游戏进程内运行并调用游戏 API。')
+        : t('\n此 Mod 的配置会由游戏进程中的 3DMigoto 读取。')),
+      buttons: [t('取消'), t('启用')],
       defaultId: 0,
       cancelId: 0,
     });
@@ -404,11 +422,11 @@ handle('mods:remove', async (_event, folder) => mutate(async () => {
   const mod = await core.findRepoMod(folder);
   const result = await dialog.showMessageBox(win, {
     type: 'warning',
-    buttons: ['取消', '移入回收站'],
+    buttons: [t('取消'), t('移入回收站')],
     defaultId: 0,
     cancelId: 0,
-    title: '移除 Mod',
-    message: '将 Mod 移入回收站？',
+    title: t('移除 Mod'),
+    message: t('将 Mod 移入回收站？'),
     detail: mod.path,
   });
   if (result.response !== 1) return false;
@@ -425,7 +443,7 @@ handle('mods:openFolder', async (_event, folder) => {
 
 handle('mods:openDoc', async (_event, { folder, name }) => {
   const mod = await core.findRepoMod(folder);
-  if (!/\.(txt|md)$/i.test(name)) throw new Error('文档类型不支持');
+  if (!/\.(txt|md)$/i.test(name)) throw new Error(t('文档类型不支持'));
   const file = localFile(resolveInside(mod.path, [name]));
   return shell.openPath(file);
 });
@@ -433,7 +451,7 @@ handle('mods:openDoc', async (_event, { folder, name }) => {
 handle('engine:open', async () => {
   const dir = core.engineDir();
   if (samePath(dir, fs.realpathSync(dir))) return shell.openPath(dir);
-  throw new Error('引擎目录无效');
+  throw new Error(t('引擎目录无效'));
 });
 
 handle('mods:saveConfig', async (_event, { folder, values }) => mutate(async () => {
@@ -475,7 +493,7 @@ handle('app:openDoc', async (_e, kind) => {
       }
     }
   }
-  return { ok: false, detail: '找不到文件，可能安装不完整' };
+  return { ok: false, detail: t('找不到文件，可能安装不完整') };
 });
 
 handle('mods:reload', async (e) => mutate(async () => {
@@ -505,7 +523,7 @@ handle('debug:set', async (_e, on) => {
 // 导出 / 导入配置
 handle('config:export', async () => {
   const r = await dialog.showSaveDialog(win, {
-    title: '导出配置',
+    title: t('导出配置'),
     defaultPath: 'azur-mod-manager-config.json',
     filters: [{ name: 'JSON', extensions: ['json'] }],
   });
@@ -523,7 +541,7 @@ handle('config:export', async () => {
 
 handle('config:import', async () => {
   const r = await dialog.showOpenDialog(win, {
-    title: '导入配置',
+    title: t('导入配置'),
     properties: ['openFile'],
     filters: [{ name: 'JSON', extensions: ['json'] }],
   });
@@ -533,10 +551,10 @@ handle('config:import', async () => {
   try {
     data = JSON.parse(readSmallText(r.filePaths[0], 64 * 1024));
   } catch (e) {
-    throw new Error('配置文件不是有效 JSON');
+    throw new Error(t('配置文件不是有效 JSON'));
   }
   if (!data || data._type !== 'azur-mod-manager-config' || data._version !== 1) {
-    throw new Error('不是本程序导出的配置文件');
+    throw new Error(t('不是本程序导出的配置文件'));
   }
 
   const settings = core.filterSettings(data.settings, { portable: true });
@@ -572,12 +590,12 @@ handle('game:launchInjected', async (event, { useAzurLua }) => mutate(async () =
     const result = await dialog.showMessageBox(win, {
       type: 'warning',
       title: 'AzurLua',
-      message: '启动时允许已启用的 Lua Mod 调用游戏 API？',
-      buttons: ['取消', '启动'],
+      message: t('启动时允许已启用的 Lua Mod 调用游戏 API？'),
+      buttons: [t('取消'), t('启动')],
       defaultId: 0,
       cancelId: 0,
     });
-    if (result.response !== 1) return { ok: false, error: '已取消启动' };
+    if (result.response !== 1) return { ok: false, error: t('已取消启动') };
   }
   try {
     const selection = await selectedGame();
