@@ -11,9 +11,13 @@ const i18n = require('./lib/i18n');
 const { t } = i18n;
 
 let win = null;
-let injectedGame = null;
+let lastModLaunch = null;
 const uiFile = path.join(__dirname, 'ui', 'index.html');
 const uiUrl = pathToFileURL(uiFile).href;
+
+function rememberModLaunch(exe, result) {
+  lastModLaunch = { exe, pid: result.alive ? result.pid : result.otherGamePid };
+}
 
 function ownFrame(event) {
   const contents = win?.webContents;
@@ -172,7 +176,7 @@ function registerHotkeys() {
             if (!s2.game) return;
             await mutate(async () => {
               const r = await core.launchGameInjected(s2.game);
-              injectedGame = r.alive ? { pid: r.pid, exe: s2.game.exe } : null;
+              rememberModLaunch(s2.game.exe, r);
             });
           } catch { /* ignore */ }
         });
@@ -497,13 +501,11 @@ handle('app:openDoc', async (_e, kind) => {
   return { ok: false, detail: t('找不到文件，可能安装不完整') };
 });
 
-handle('mods:reload', async (e) => mutate(async () => {
-  const selection = await selectedGame();
-  const exe = await verifyGame(selection);
-  const send = (msg) => e.sender.send('deploy:log', msg);
+handle('mods:reload', async () => mutate(async () => {
+  const exe = await verifyGame(await selectedGame());
   const { reloadMods } = require('./lib/reload');
-  const game = injectedGame && samePath(exe, injectedGame.exe) ? injectedGame : null;
-  return reloadMods({ game, engineDir: core.engineDir(), onProgress: send });
+  const game = lastModLaunch && samePath(exe, lastModLaunch.exe) ? lastModLaunch : null;
+  return reloadMods({ game, engineDir: core.engineDir() });
 }));
 
 // ─────────────────────────────────────────────────────────────
@@ -600,7 +602,7 @@ handle('game:launchInjected', async (event, { useAzurLua }) => mutate(async () =
   try {
     const selection = await selectedGame();
     const r = await core.launchGameInjected(selection, { useAzurLua: useAzurLua === true, onProgress: send });
-    injectedGame = r.alive ? { pid: r.pid, exe: selection.exe } : null;
+    rememberModLaunch(selection.exe, r);
     await core.updateState(state => { state.lastLaunch = new Date().toISOString(); });
     return r;
   } catch (error) {

@@ -8,6 +8,10 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 async function checkWindowsProcess() {
   const w32 = require('../lib/win32');
+  const modules = w32.listModules(process.pid);
+  assert.ok(modules?.some(file => path.relative(process.execPath, file) === ''),
+    'The native module list contains the executable image of this Windows process');
+  assert.equal(w32.listModules(0), null);
   const { pid, hThread, hProcess } = w32.createProcess(
     process.execPath, '-e "process.exit(259)"', process.cwd(), { suspended: true },
   );
@@ -45,12 +49,22 @@ async function checkLaunch() {
   let launchCount = 0;
   let exitCode = 0xC0000005;
   let observedProcesses = [];
+  let observedModules = [];
+  let foreground = 4444;
+  const sentKeys = [];
   const injectedPids = [];
   const closed = [];
   require.cache[win32Path] = { exports: {
     listProcesses: () => { snapshots++; return processes; },
     findProcesses: name => observedProcesses.filter(process => process.name === name),
     processImage: pid => observedProcesses.find(process => process.pid === pid)?.image || null,
+    listModules: pid => {
+      assert.equal(pid, 4444);
+      return observedModules;
+    },
+    foregroundPid: () => foreground,
+    listWindows: () => [],
+    sendKeyInput: vk => { sentKeys.push(vk); return true; },
     isElevated: () => false,
     createProcess: selected => {
       assert.equal(selected, exe);
@@ -118,6 +132,30 @@ async function checkLaunch() {
     const noVerifiedReplacement = await launchWithInject(gameDir, { exe, dll, verifyMs: 0 });
     assert.equal(noVerifiedReplacement.otherGamePid, null);
     assert.match(noVerifiedReplacement.detail, /PID 1234.*0x00000000/);
+
+    const { reloadMods } = require('../lib/reload');
+    const reload = { game: { pid: 1234, exe }, engineDir: temp };
+    assert.match((await reloadMods({ ...reload, game: null })).detail, /Launch the selected game with mods/);
+    // The original exited, and the same-name copy in a different directory cannot be used.
+    observedProcesses.shift();
+    assert.match((await reloadMods(reload)).detail, /Could not find a running process/);
+    observedProcesses.push({ pid: 4444, name: 'AzurPromiliaJP.exe', image: exe });
+    observedModules = null;
+    assert.match((await reloadMods(reload)).detail, /Could not check.*PID 4444/);
+    observedModules = [path.join(temp, 'system32', 'd3d11.dll')];
+    assert.match((await reloadMods(reload)).detail, /PID 4444.*without the bundled mod loader/);
+    assert.deepEqual(sentKeys, []);
+
+    observedModules.push(dll);
+    const reloaded = await reloadMods(reload);
+    assert.equal(reloaded.ok, true);
+    assert.equal(reloaded.game.pid, 4444);
+    assert.match(reloaded.detail, /F10.*PID 4444/);
+    assert.deepEqual(sentKeys, [0x79]);
+
+    foreground = 5555;
+    assert.equal((await reloadMods(reload)).ok, false);
+    assert.deepEqual(sentKeys, [0x79]);
   } finally {
     if (originalWin32) require.cache[win32Path] = originalWin32;
     else delete require.cache[win32Path];
@@ -128,7 +166,7 @@ async function checkLaunch() {
 async function main() {
   if (process.platform === 'win32') await checkWindowsProcess();
   await checkLaunch();
-  console.log('JP launch preflight and process-exit reporting passed.');
+  console.log('JP launch diagnostics and verified mod reload passed.');
 }
 
 main().catch(error => {

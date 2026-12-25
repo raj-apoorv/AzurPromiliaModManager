@@ -498,11 +498,9 @@
   "Mod 包含链接或可执行文件：{0}": "The mod contains a link or executable file: {0}",
   "Mod 大小超过限制": "The mod exceeds the size limit.",
   "✓ 已同步 {0}": "✓ Synced {0}",
-  "没有由管理器启动的已验证游戏进程": "No verified game process was launched by the mod manager.",
   "请将游戏窗口切到前台后重试": "Bring the game to the foreground and try again.",
   "游戏窗口已失去焦点，未发送按键": "The game lost focus. No key was sent.",
   "发送重载按键失败": "Could not send the reload key.",
-  "已向游戏发送 {0}；仍未更新时请重启游戏。": "Sent {0} to the game. Restart the game if the changes are not visible.",
   "文件名或路径不安全": "The file name or path is unsafe.",
   "根目录不能通过链接访问": "The root directory cannot be reached through a link.",
   "文件不存在": "The file does not exist.",
@@ -533,5 +531,10 @@
   "无法检查游戏进程状态（Win32 {0}）": "Could not check the game process (Win32 {0}).",
   "游戏已启动，但附加模块加载失败：{0}": "The game started, but these add-ons failed to load: {0}",
   "游戏已启动并加载 Mod 加载器（PID {0}）": "The game started with the mod loader (PID {0}).",
-  "官方启动器": "Official launcher"
+  "官方启动器": "Official launcher",
+  "本次打开管理器后尚未使用带 Mod 的方式启动所选游戏。": "Launch the selected game with mods from this manager before using Reload Mods.",
+  "所选游戏没有正在运行的已验证进程。": "Could not find a running process for the selected game installation.",
+  "无法确认 PID {0} 是否加载了 Mod 加载器。": "Could not check whether the mod loader is loaded in game PID {0}.",
+  "游戏正在运行（PID {0}），但未加载内置 Mod 加载器，无法重载。": "The game is running (PID {0}) without the bundled mod loader. Reload Mods is unavailable.",
+  "已向游戏进程 PID {0} 发送重载按键 {1}。": "Sent the reload key {1} to game PID {0}."
 }
