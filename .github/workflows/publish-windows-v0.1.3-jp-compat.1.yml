@@ -1,0 +1,61 @@
+name: Publish patched Windows prerelease v0.1.3-jp-compat.1
+
+on:
+  push:
+    branches:
+      - automation/publish-windows-v0.1.3-jp-compat.1
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'raj-apoorv/AzurPromiliaModManager' && github.event.before == '8a71fc976d1df4b9be2151664dce7af881f0a1f4'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    env:
+      RELEASE_REPO: raj-apoorv/AzurPromiliaModManager
+      RELEASE_TAG: v0.1.3-jp-compat.1
+      BUILD_COMMIT: 8a71fc976d1df4b9be2151664dce7af881f0a1f4
+      ARTIFACT_ID: '17867108235'
+      EXPECTED_SHA256: 730a3acf855d4bc6fc0e3d9815f88512585892400ced11e20fc939faf649b087
+      ASSET_NAME: AzurModManager-JP-Compatibility-Windows-x64.zip
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - name: Download and verify the Windows build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/windows-prerelease"
+          mkdir "$dir"
+          cd "$dir"
+          gh api --method GET "repos/$RELEASE_REPO/actions/artifacts/$ARTIFACT_ID/zip" > "$ASSET_NAME"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$ASSET_NAME" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish the verified ZIP and checksum
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/windows-prerelease"
+          sha256sum --check SHA256SUMS.txt
+          cat > release-notes.md <<'RELEASE_NOTES'
+          Windows x64 compatibility prerelease for the Japanese Azur Promilia client. The branch starts from the exact [upstream v0.1.3 release source](https://github.com/ziHeng27-3/AzurPromiliaModManager/tree/1ca34747702d79bfb2cf27137c68c30fe05b4c30), with the security review fixes applied separately from the JP launch changes.
+
+          - When the original game process exits cleanly during startup, the manager can continue with one verified child from the same selected installation. The handoff uses normal Windows permissions and verifies the official game file and bundled loader files before proceeding.
+          - New settings profiles use the original direct-launch AzurLua default, with an explicit Lua confirmation. Existing preferences are respected. Choose **Launch & inject + AzurLua** for a direct comparison, with the same trusted mod enabled.
+          - **Mod loader loaded** appears in the top-right of the active game window after the loader is confirmed. Use borderless or windowed mode.
+
+          [Windows build 51833608582](https://github.com/raj-apoorv/AzurPromiliaModManager/actions/runs/51833608582) passed its process identity, child continuation, loader status, and package checks. Live JP compatibility remains unverified. The executable is unsigned.
+
+          SHA-256: 730a3acf855d4bc6fc0e3d9815f88512585892400ced11e20fc939faf649b087
+          RELEASE_NOTES
+          gh release create "$RELEASE_TAG" "$ASSET_NAME" SHA256SUMS.txt \
+            --repo "$RELEASE_REPO" --target "$BUILD_COMMIT" \
+            --title "JP compatibility build ($RELEASE_TAG)" --notes-file release-notes.md \
+            --prerelease --latest=false
