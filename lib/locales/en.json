@@ -537,5 +537,12 @@
   "所选游戏没有正在运行的已验证进程。": "Could not find a running process for the selected game installation.",
   "无法确认 PID {0} 是否加载了 Mod 加载器。": "Could not check whether the mod loader is loaded in game PID {0}.",
   "游戏正在运行（PID {0}），但未加载内置 Mod 加载器，无法重载。": "The game is running (PID {0}) without the bundled mod loader. Reload Mods is unavailable.",
-  "已向游戏进程 PID {0} 发送重载按键 {1}。": "Sent the reload key {1} to game PID {0}."
+  "已向游戏进程 PID {0} 发送重载按键 {1}。": "Sent the reload key {1} to game PID {0}.",
+  "无法确认加载器线程已退出（Win32 {0}）": "Could not check whether the loader thread ended (Win32 {0}).",
+  "无法读取加载器线程退出代码（Win32 {0}）": "Could not read the loader thread exit code (Win32 {0}).",
+  "无法以当前权限打开游戏子进程 PID {0}（Win32 {1}）。": "Current Windows permissions could not open game child PID {0} (Win32 {1}).",
+  "无法确认 PID {0} 是本次启动的游戏子进程。": "PID {0} could not be verified as a child of this launch.",
+  "游戏子进程 PID {0} 已退出。": "Game child PID {0} has exited.",
+  "游戏已在子进程 PID {0} 中继续运行，正在校验加载器。": "The game continued under child PID {0}. Checking the loader.",
+  "PID {0} 不属于本次启动的游戏子进程。": "PID {0} is outside this launch’s verified game processes."
 }

@@ -19,6 +19,10 @@ async function checkWindowsProcess() {
     let image;
     try {
       image = w32.processImage(pid);
+      assert.equal(w32.openVerifiedGameChild(pid, process.pid + 1, process.execPath), null);
+      const verified = w32.openVerifiedGameChild(pid, process.pid, process.execPath);
+      assert.ok(verified, 'A Windows child can be verified on the opened process handle');
+      w32.closeHandle(verified);
     } finally {
       w32.resumeThread(hThread);
     }
@@ -53,6 +57,8 @@ async function checkLaunch() {
   let foreground = 4444;
   const sentKeys = [];
   const injectedPids = [];
+  const acceptedChildren = [];
+  let validated = false;
   const closed = [];
   require.cache[win32Path] = { exports: {
     listProcesses: () => { snapshots++; return processes; },
@@ -80,8 +86,22 @@ async function checkLaunch() {
       assert.equal(loader, dll);
       return { baseHex: '0x1234' };
     },
+    openVerifiedGameChild: (pid, parentPid, image) => {
+      assert.deepEqual({ pid, parentPid, image }, { pid: 4444, parentPid: 1234, image: exe });
+      assert.equal(validated, true);
+      acceptedChildren.push(pid);
+      return 'child';
+    },
+    injectDllWithHandle: (handle, loader) => {
+      assert.equal(handle, 'child');
+      assert.equal(loader, dll);
+      injectedPids.push(4444);
+      observedModules.push(dll);
+      return { baseHex: '0x5678' };
+    },
     resumeThread: () => 1,
     processState: handle => {
+      if (handle === 'child') return { alive: true, exitCode: null };
       assert.equal(handle, 'process');
       return { alive: false, exitCode };
     },
@@ -136,6 +156,32 @@ async function checkLaunch() {
     const noVerifiedReplacement = await launchWithInject(gameDir, { exe, dll, verifyMs: 0 });
     assert.equal(noVerifiedReplacement.otherGamePid, null);
     assert.match(noVerifiedReplacement.detail, /PID 1234.*0x00000000/);
+
+    observedProcesses.push({ pid: 4444, ppid: 9090, name: 'AzurPromiliaJP.exe', image: exe });
+    const validateContinuation = async () => { validated = true; };
+    const sameExeWrongParent = await launchWithInject(gameDir, { exe, dll, verifyMs: 0, validateContinuation });
+    assert.equal(sameExeWrongParent.ok, false);
+    assert.match(sameExeWrongParent.detail, /outside this launch’s verified game processes/);
+    assert.equal(validated, false);
+    assert.deepEqual(acceptedChildren, []);
+
+    observedProcesses.find(process => process.pid === 4444).ppid = 1234;
+    const denied = await launchWithInject(gameDir, {
+      exe, dll, verifyMs: 0,
+      validateContinuation: async () => { throw new Error('Engine integrity check failed'); },
+    });
+    assert.equal(denied.ok, false);
+    assert.match(denied.detail, /Engine integrity check failed/);
+    assert.deepEqual(acceptedChildren, []);
+
+    const continued = await launchWithInject(gameDir, { exe, dll, verifyMs: 0, validateContinuation });
+    assert.equal(continued.ok, true);
+    assert.equal(continued.pid, 4444);
+    assert.equal(continued.originalPid, 1234);
+    assert.deepEqual(acceptedChildren, [4444]);
+    assert.equal(injectedPids.filter(pid => pid === 4444).length, 1);
+    assert.deepEqual(closed.slice(-3), ['thread', 'child', 'process']);
+    observedProcesses.pop();
 
     const { reloadMods } = require('../lib/reload');
     const reload = { game: { pid: 1234, exe }, engineDir: temp };
@@ -217,7 +263,7 @@ async function checkLaunch() {
 async function main() {
   if (process.platform === 'win32') await checkWindowsProcess();
   await checkLaunch();
-  console.log('JP launch diagnostics, verified mod reload, and the loader notice passed.');
+  console.log('JP launch, verified child continuation, mod reload, and the loader notice passed.');
 }
 
 main().catch(error => {

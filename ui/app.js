@@ -1060,7 +1060,7 @@ window.addEventListener('drop', async (e) => {
 
 // ── 启动游戏 ─────────────────────────────────
 
-$('btnLaunch').addEventListener('click', () => doLaunch('direct'));
+$('btnLaunch').addEventListener('click', () => doLaunch('default'));
 
 $('btnLaunchMenu').addEventListener('click', (e) => {
   e.stopPropagation();
@@ -1101,10 +1101,8 @@ async function doLaunch(mode) {
 
   switchToDeployView();
 
-  // direct-lua 显式带 AzurLua；direct 走设置里的默认值
-  const useLua = mode === 'direct-lua'
-    ? true
-    : (mode === 'direct' ? savedSettings.defaultUseAzurLua === true : false);
+  const useLua = mode === 'direct-lua' ||
+    (mode === 'default' && savedSettings.defaultUseAzurLua === true);
 
   // ── 先做分步诊断，失败就停在这里，把问题指清楚 ──
   appendLog(t('── 启动检查{0} ──', useLua ? t('（含 AzurLua）') : ''));
@@ -1316,7 +1314,7 @@ $('btnSetRedeploy').addEventListener('click', async () => {
 $('btnSetReset').addEventListener('click', async () => {
   if (!confirm(t('恢复默认设置？不影响 Mod 文件。'))) return;
   await saveSettings({
-    verifyMs: 8000, defaultUseAzurLua: false, debugLog: false,
+    verifyMs: 8000, defaultUseAzurLua: true, debugLog: false,
     theme: 'warm', rememberWindow: true, hotkeyShow: 'CommandOrControl+Shift+M', hotkeyLaunch: '',
   });
   await loadSettings();
