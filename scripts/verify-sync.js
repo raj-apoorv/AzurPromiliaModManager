@@ -97,14 +97,9 @@ if (fs.existsSync(d3d11)) {
 ok(!fs.existsSync(path.join(reng, 'd3dcompiler_47.dll')), 'engine 里没有 d3dcompiler_47.dll');
 ok(!fs.existsSync(path.join(reng, 'ShaderCache')), 'engine 里没有 ShaderCache');
 ok(!fs.existsSync(path.join(reng, 'Mods')), 'engine 里没有 Mods');
-const unpacked = path.join(R, 'resources', 'app.asar.unpacked', 'lib');
-ok(fs.existsSync(unpacked), 'app.asar.unpacked\\lib 存在（提权关键）');
-if (fs.existsSync(unpacked)) {
-  const fl = fs.readdirSync(unpacked);
-  ok(fl.includes('launch-worker.js'), '  含 launch-worker.js');
-  ok(fl.includes('win32.js'), '  含 win32.js');
-  ok(fl.length >= 15, '  文件数', fl.length + ' 个');
-}
+ok(fs.existsSync(path.join(R, 'resources', 'app.asar')), 'app.asar 存在');
+ok(!fs.existsSync(path.join(R, 'resources', 'app.asar.unpacked', 'lib', 'launch-worker.js')),
+  '未打包旧的管理员启动脚本');
 const baks = fs.existsSync(R)
   ? fs.readdirSync(R, { recursive: true }).filter(f => String(f).endsWith('.bak'))
   : [];

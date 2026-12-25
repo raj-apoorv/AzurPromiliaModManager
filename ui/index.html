@@ -2,17 +2,9 @@
 <html lang="zh-CN" data-theme="warm">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'">
 <title>Azur Mod Manager</title>
-<script>
-  // 在 CSS 应用前就定好主题，避免首帧闪烁
-  (function () {
-    try {
-      var t = localStorage.getItem('amm-theme');
-      document.documentElement.setAttribute('data-theme', t === 'cool' ? 'cool' : 'warm');
-    } catch (e) {}
-  })();
-</script>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -296,23 +288,12 @@
         <span class="tip-icon">
           <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M12 16v-4.5M12 8.2v.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </span>
-        <span class="tip-text">不确定的地方保持默认即可。带「高级」标记的选项改错了可能启动失败，右侧可重置。</span>
+        <span class="tip-text">只加载内置并校验过的引擎文件。新导入的 Mod 默认停用。</span>
       </div>
 
       <div class="panel">
         <div class="panel-head"><div class="label-main">启动</div></div>
 
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">启动方式</div>
-            <div class="label-sub" id="launchModeHint">直接启动游戏并挂起注入</div>
-          </div>
-          <div class="panel-control">
-            <select class="input-select" id="setLaunchMode">
-              <option value="direct">直接启动并注入（推荐）</option>
-              <option value="launcher">经由官方启动器</option>
-            </select>
-          </div>
         </div>
 
         <div class="panel-row">
@@ -325,24 +306,6 @@
           </div>
         </div>
 
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">启动前同步 Mod</div>
-            <div class="label-sub">把 mods\ 仓库部署到引擎。关掉后，新导入的 Mod 要手动部署才会生效</div>
-          </div>
-          <div class="panel-control">
-            <label class="switch"><input type="checkbox" id="setDeployBefore"><span class="track"></span></label>
-          </div>
-        </div>
-
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">自动清理游戏目录</div>
-            <div class="label-sub">启动前自动移走游戏目录里的外来 DLL。不确定就关着，用「运行环境」页手动清理</div>
-          </div>
-          <div class="panel-control">
-            <label class="switch"><input type="checkbox" id="setAutoClean"><span class="track"></span></label>
-          </div>
         </div>
 
         <div class="panel-row">
@@ -358,45 +321,8 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><div class="label-main">加载器文件</div></div>
-
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">主加载器 DLL</div>
-            <div class="label-sub" id="loaderDllHint">留空使用内置的 d3d11.dll</div>
-          </div>
-          <div class="panel-control">
-            <span class="path-mini" id="setLoaderPath">（内置）</span>
-            <button class="btn btn-ghost btn-sm" id="btnPickLoader">选择</button>
-            <button class="btn btn-ghost btn-sm" id="btnResetLoader">重置</button>
-          </div>
-        </div>
-
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">AzurLua DLL</div>
-            <div class="label-sub" id="luaDllHint">留空使用内置的 AzurLuaBootstrap.dll</div>
-          </div>
-          <div class="panel-control">
-            <span class="path-mini" id="setLuaPath">（内置）</span>
-            <button class="btn btn-ghost btn-sm" id="btnPickLua">选择</button>
-            <button class="btn btn-ghost btn-sm" id="btnResetLua">重置</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
         <div class="panel-head"><div class="label-main">高级</div></div>
 
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">启动参数</div>
-            <div class="label-sub">传给游戏 exe 的命令行。删掉 -start= 会弹「请使用启动器」</div>
-          </div>
-          <div class="panel-control">
-            <input type="text" class="input-text" id="setLaunchArgs" spellcheck="false">
-            <button class="btn btn-ghost btn-sm" id="btnResetArgs">重置</button>
-          </div>
         </div>
 
         <div class="panel-row">

@@ -36,10 +36,10 @@ ok(fs.existsSync(eng), 'engine 目录存在');
 const d3d11 = path.join(eng, 'd3d11.dll');
 ok(fs.existsSync(d3d11), 'd3d11.dll 存在');
 if (fs.existsSync(d3d11)) {
-  const v = require('child_process')
-    .execSync(`powershell -NoProfile -Command "(Get-Item '${d3d11}').VersionInfo.FileVersion"`)
-    .toString().trim();
-  ok(v === '1.4.5.0', 'd3d11.dll 版本 = 1.4.5', `实际 ${v}`);
+  const hash = require('crypto').createHash('sha256').update(fs.readFileSync(d3d11)).digest('hex');
+  ok(hash === '7d8b4bcba846a1883758a085c5e1190dcc1f6235bdb9d557b03adfcd703f9764',
+    'd3d11.dll SHA-256 与预期一致', hash);
+
 }
 
 ok(fs.existsSync(path.join(eng, '3dmloader.dll')), '3dmloader.dll 存在');
@@ -54,16 +54,11 @@ for (const d of mustNot) {
 const baks = fs.existsSync(eng) ? fs.readdirSync(eng).filter(f => f.endsWith('.bak')) : [];
 ok(baks.length === 0, 'engine 里没有 .bak 备份', baks.length ? `残留: ${baks.join(', ')}` : '');
 
-console.log('\n--- 4. asar 解包（提权关键）---');
-const unpacked = path.join(root, 'resources', 'app.asar.unpacked', 'lib');
-ok(fs.existsSync(unpacked), 'app.asar.unpacked/lib 存在');
-if (fs.existsSync(unpacked)) {
-  const files = fs.readdirSync(unpacked);
-  ok(files.includes('launch-worker.js'), 'launch-worker.js 已解包');
-  ok(files.includes('win32.js'), 'win32.js 已解包（worker 依赖它）');
-  ok(files.includes('inject.js'), 'inject.js 已解包');
-  ok(files.length >= 15, 'lib 全部解包', `${files.length} 个文件`);
-}
+console.log('\n--- 4. 打包结构 ---');
+const asar = path.join(root, 'resources', 'app.asar');
+ok(fs.existsSync(asar), 'app.asar 存在');
+ok(!fs.existsSync(path.join(root, 'resources', 'app.asar.unpacked', 'lib', 'launch-worker.js')),
+  '未打包旧的管理员启动脚本');
 
 console.log('\n--- 5. 许可与文档 ---');
 ok(fs.existsSync(path.join(root, 'THIRD-PARTY-NOTICES.md')), 'THIRD-PARTY-NOTICES.md 在根目录');

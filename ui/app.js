@@ -148,9 +148,6 @@ $('btnPickGame').addEventListener('click', async () => {
     const dir = await api.pickGame();
     if (!dir) return;
     state.gameDir = dir;
-    const s = await api.loadState();
-    s.gameDir = dir;
-    await api.saveState(s);
     await refreshAll();
     toast('已选择游戏 exe', 'ok');
   } catch (e) {
@@ -180,7 +177,7 @@ $('btnInspectEngine').addEventListener('click', async () => {
 $('btnOpenEngine').addEventListener('click', async () => {
   try {
     const eng = await api.inspectEngine();
-    await api.openFolder(eng.dir);
+    await api.openEngine();
   } catch (e) {
     toast(e.message, 'err');
   }
@@ -220,17 +217,11 @@ $('btnInspect').addEventListener('click', inspect);
 
 $('btnCleanGame').addEventListener('click', async () => {
   if (!state.gameDir) return;
-  const ok = confirm('将把游戏目录下的外来 DLL 移走。\n不会动游戏本体。继续？');
-  if (!ok) return;
-  appendLog('── 清理游戏目录 ──');
   try {
-    await api.cleanGame({ gameDir: state.gameDir });
+    const result = await api.cleanGame();
+    if (result.removed.length) appendLog('已移入回收站：' + result.removed.join('、'));
     await inspect();
-    toast('已清理', 'ok');
-  } catch (e) {
-    appendLog('✗ ' + e.message);
-    toast(e.message, 'err');
-  }
+  } catch (error) { appendLog('✗ ' + error.message); }
 });
 
 $('btnSync').addEventListener('click', async () => {
@@ -333,9 +324,8 @@ function renderMods() {
 
   grid.innerHTML = filtered.map((m, i) => {
     const idx = state.mods.indexOf(m);
-    const thumb = m.preview
-      ? `style="background-image:url('file:///${m.preview.replace(/\\/g, '/').replace(/'/g, "\\'")}')"`
-      : '';
+    const thumb = typeof m.preview === 'string' && m.preview.startsWith('file:///')
+      ? `<img class="mod-preview" alt="" src="${escapeHtml(m.preview)}">` : '';
     const metaParts = [];
     if (m.textures) metaParts.push(`<span>贴图 ${m.textures}</span>`);
     if (m.shaders) metaParts.push(`<span>着色器 ${m.shaders}</span>`);
@@ -374,11 +364,12 @@ function renderMods() {
     }
 
     return `<div class="mod-card ${m.enabled && !unsupported ? '' : 'disabled'}" data-idx="${idx}">
-      <div class="mod-thumb" ${thumb}>
+      <div class="mod-thumb">
+        ${thumb}
         <span class="mod-type ${isLua ? 'lua' : ''}" title="${escapeHtml(typeTip)}">${typeLabel}</span>
         ${unsupported ? '<span class="mod-unsupported">不兼容</span>' : ''}
         ${conflictHtml}
-        ${m.preview ? '' : `<div class="ph">${ICON.box}</div>`}
+        ${thumb ? '' : `<div class="ph">${ICON.box}</div>`}
       </div>
       <div class="mod-body">
         <div class="mod-title">
@@ -409,15 +400,11 @@ function renderMods() {
       const mod = state.mods[+cb.dataset.toggle];
       const enabled = e.target.checked;
       try {
-        const r = await api.toggleMod({ gameDir: state.gameDir, mod, enabled });
-        mod.enabled = enabled;
+        const r = await api.toggleMod({ folder: mod.folder, enabled });
+        if (!r?.ok) { e.target.checked = !enabled; return; }
         // 重新扫码：冲突是后端算的，光重画 DOM 不会更新
         await loadMods();
-        if (r && r.reloaded) {
-          toast(`${mod.name} 已${enabled ? '启用' : '禁用'}，游戏内已重载`, 'ok');
-        } else {
-          toast(`${mod.name} 已${enabled ? '启用' : '禁用'}`, 'ok');
-        }
+        toast(mod.name + (enabled ? ' 已启用' : ' 已停用') + '，重启游戏后生效', 'ok');
         // 如果正停在冲突页，同步刷新
         if ($('view-conflicts').classList.contains('active')) await loadConflicts();
       } catch (err) {
@@ -431,7 +418,7 @@ function renderMods() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const mod = state.mods[+btn.dataset.open];
-      api.openFolder(mod.path);
+      api.openFolder(mod.folder);
     });
   });
 
@@ -440,7 +427,7 @@ function renderMods() {
       e.stopPropagation();
       const mod = state.mods[+btn.dataset.del];
       try {
-        const ok = await api.removeMod({ mod });
+        const ok = await api.removeMod(mod.folder);
         if (ok) {
           await loadMods();
           toast('已删除', 'ok');
@@ -518,7 +505,7 @@ function renderDetail(d) {
       <div class="d-sec-title">说明文档</div>
       <div class="d-doc-row">
         ${d.docFiles.map(f => `
-          <button class="btn btn-ghost btn-sm" data-doc="${escapeHtml(f.path)}">
+          <button class="btn btn-ghost btn-sm" data-doc="${escapeHtml(f.name)}">
             ${escapeHtml(f.name)}
           </button>`).join('')}
       </div>
@@ -576,19 +563,19 @@ function renderDetail(d) {
 
   // 说明文档按钮
   $('dBody').querySelectorAll('[data-doc]').forEach(btn => {
-    btn.addEventListener('click', () => api.openFolder(btn.dataset.doc));
+    btn.addEventListener('click', () => api.openModDoc({ folder: m.folder, name: btn.dataset.doc }));
   });
 
   // 配置保存 / 重置
   $('dBody').querySelectorAll('[data-cfg-save]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.cfgSave;
-      const form = $('dBody').querySelector(`[data-cfg-id="${id}"]`);
+      const form = btn.closest('.d-sec')?.querySelector('.cfg-form');
       if (!form) return;
       btn.disabled = true;
       try {
         const values = collectConfigValues(form);
-        await api.saveModConfig({ modId: id, values });
+        await api.saveModConfig({ folder: id, values });
         toast('设置已保存，进游戏生效', 'ok');
       } catch (e) {
         toast(e.message, 'err');
@@ -603,8 +590,8 @@ function renderDetail(d) {
       const id = btn.dataset.cfgReset;
       if (!confirm('恢复这个 Mod 的默认设置？')) return;
       try {
-        await api.resetModConfig({ modId: id });
-        const mod = state.mods.find(m => m.id === id);
+        await api.resetModConfig(id);
+        const mod = state.mods.find(m => m.folder === id);
         if (mod) openDetail(mod);
         toast('已恢复默认', 'ok');
       } catch (e) {
@@ -634,10 +621,10 @@ function renderConfigSection(cfg) {
   return `<div class="d-sec">
     <div class="d-sec-title">设置项（${cfg.fields.length}）</div>
     <div class="d-hint">这些是 Mod 作者定义的可调项。改完点「保存设置」，进游戏后生效。</div>
-    <div class="cfg-form" data-cfg-id="${escapeHtml(cfg.id)}">${body}</div>
+    <div class="cfg-form" data-cfg-id="${escapeHtml(cfg.folder)}">${body}</div>
     <div class="cfg-actions">
-      <button class="btn btn-primary btn-sm" data-cfg-save="${escapeHtml(cfg.id)}">保存设置</button>
-      <button class="btn btn-ghost btn-sm" data-cfg-reset="${escapeHtml(cfg.id)}">恢复默认</button>
+      <button class="btn btn-primary btn-sm" data-cfg-save="${escapeHtml(cfg.folder)}">保存设置</button>
+      <button class="btn btn-ghost btn-sm" data-cfg-reset="${escapeHtml(cfg.folder)}">恢复默认</button>
       ${cfg.exists ? `<span class="cfg-path">已保存过</span>` : ''}
     </div>
   </div>`;
@@ -660,17 +647,17 @@ function renderConfigField(f, modId) {
 
   if (f.type === 'number') {
     const attrs = [
-      f.min !== undefined ? `min="${f.min}"` : '',
-      f.max !== undefined ? `max="${f.max}"` : '',
-      f.step !== undefined ? `step="${f.step}"` : 'step="any"',
+      Number.isFinite(f.min) ? `min="${f.min}"` : '',
+      Number.isFinite(f.max) ? `max="${f.max}"` : '',
+      Number.isFinite(f.step) ? `step="${f.step}"` : 'step="any"',
     ].filter(Boolean).join(' ');
     return `<div class="cfg-row">
       <label class="cfg-label" for="${id}">${escapeHtml(f.label)}</label>
       <div class="cfg-control">
         <input type="number" class="input-num" id="${id}" ${attrs}
                data-cfg-key="${escapeHtml(f.key)}" data-cfg-type="number"
-               value="${f.value ?? ''}">
-        ${f.min !== undefined && f.max !== undefined
+               value="${Number.isFinite(f.value) ? f.value : ''}">
+        ${Number.isFinite(f.min) && Number.isFinite(f.max)
           ? `<span class="cfg-range">${f.min} ~ ${f.max}</span>` : ''}
       </div>
     </div>`;
@@ -747,7 +734,7 @@ function vkName(code) {
 
 /** 收集表单里的值 */
 function collectConfigValues(formEl) {
-  const out = {};
+  const out = Object.create(null);
   formEl.querySelectorAll('[data-cfg-key]').forEach(el => {
     const key = el.dataset.cfgKey;
     const type = el.dataset.cfgType;
@@ -955,23 +942,8 @@ window.addEventListener('focus', async () => {
   } catch { /* ignore */ }
 });
 
-// 以管理员身份运行时，Windows 的 UIPI 会拦截来自普通权限 explorer.exe 的拖放消息，
-// 表现为完全无法拖入。这是系统安全机制，程序侧绕不过去。
-let _elevated = null;
-async function isElevated() {
-  if (_elevated === null) {
-    try { _elevated = await api.isElevated(); } catch { _elevated = false; }
-  }
-  return _elevated;
-}
-
 window.addEventListener('dragenter', async (e) => {
   if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
-
-  if (await isElevated()) {
-    toast('当前是管理员模式，Windows 会拦截拖入。请用「导入 Mod」按钮', 'err');
-    return;
-  }
 
   dragDepth++;
   $('dropOverlay').classList.add('on');
@@ -992,13 +964,8 @@ window.addEventListener('drop', async (e) => {
   dragDepth = 0;
   $('dropOverlay').classList.remove('on');
 
-  if (await isElevated()) {
-    toast('当前是管理员模式，Windows 会拦截拖入。请用「导入 Mod」按钮', 'err');
-    return;
-  }
-
-  const files = Array.from(e.dataTransfer.files || []);
-  const paths = files.map(f => api.pathForFile(f)).filter(Boolean);
+  const files = Array.from(e.dataTransfer.files || []).slice(0, 50);
+  const paths = (await Promise.all(files.map(f => api.pathForFile(f)))).filter(Boolean);
   if (!paths.length) {
     toast('拿不到文件路径，请用「导入 Mod」按钮', 'err');
     return;
@@ -1052,7 +1019,7 @@ async function doLaunch(mode) {
   // direct-lua 显式带 AzurLua；direct 走设置里的默认值
   const useLua = mode === 'direct-lua'
     ? true
-    : (mode === 'direct' ? savedSettings.defaultUseAzurLua !== false : false);
+    : (mode === 'direct' ? savedSettings.defaultUseAzurLua === true : false);
 
   // ── 先做分步诊断，失败就停在这里，把问题指清楚 ──
   appendLog(`── 启动检查${useLua ? '（含 AzurLua）' : ''} ──`);
@@ -1127,47 +1094,15 @@ async function doLaunch(mode) {
 
 // ── 设置 ─────────────────────────────────────
 
-const DEFAULT_SETTINGS = {
-  launchArgs: '-dx11 -start=azurpromilia_launcher',
-  verifyMs: 8000,
-  defaultUseAzurLua: true,
-  deployBeforeLaunch: true,
-  autoCleanGameDir: false,
-  launchMode: 'direct',
-  loaderDll: '',
-  azurLuaDll: '',
-  debugLog: false,
-  theme: 'warm',
-  rememberWindow: true,
-  hotkeyShow: 'CommandOrControl+Shift+M',
-  hotkeyLaunch: 'CommandOrControl+Shift+G',
-};
-
-let savedSettings = { ...DEFAULT_SETTINGS };
-
-const LAUNCH_MODE_HINTS = {
-  direct: '直接启动游戏并挂起注入，游戏加载最快',
-  launcher: '先打开官方启动器，你在里面点「开始游戏」后再注入',
-};
+let savedSettings = {};
 
 async function loadSettings() {
   const st = await api.loadState();
-  savedSettings = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
+  savedSettings = st.settings || {};
   const S = savedSettings;
 
-  $('setLaunchMode').value = S.launchMode || 'direct';
-  $('launchModeHint').textContent = LAUNCH_MODE_HINTS[S.launchMode] || LAUNCH_MODE_HINTS.direct;
-
-  $('setUseAzurLua').checked = S.defaultUseAzurLua !== false;
-  $('setDeployBefore').checked = S.deployBeforeLaunch !== false;
-  $('setAutoClean').checked = !!S.autoCleanGameDir;
+  $('setUseAzurLua').checked = S.defaultUseAzurLua === true;
   $('setVerifyMs').value = S.verifyMs || 8000;
-  $('setLaunchArgs').value = S.launchArgs || DEFAULT_SETTINGS.launchArgs;
-
-  $('setLoaderPath').textContent = S.loaderDll || '（内置）';
-  $('setLoaderPath').title = S.loaderDll || '';
-  $('setLuaPath').textContent = S.azurLuaDll || '（内置）';
-  $('setLuaPath').title = S.azurLuaDll || '';
 
   $('setDebugLog').checked = !!S.debugLog;
   $('setTheme').value = S.theme || 'warm';
@@ -1198,25 +1133,14 @@ async function refreshCacheInfo() {
 }
 
 async function saveSettings(patch) {
-  const st = await api.loadState();
-  st.settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}), ...patch };
-  await api.saveState(st);
-  savedSettings = st.settings;
-  toast('已保存', 'ok');
+  try {
+    savedSettings = await api.saveState(patch);
+    toast('已保存', 'ok');
+  } catch (error) { toast(error.message, 'err'); }
 }
-
-// 启动方式
-$('setLaunchMode').addEventListener('change', (e) => {
-  $('launchModeHint').textContent = LAUNCH_MODE_HINTS[e.target.value] || '';
-  saveSettings({ launchMode: e.target.value });
-});
 
 $('setUseAzurLua').addEventListener('change', (e) =>
   saveSettings({ defaultUseAzurLua: e.target.checked }));
-$('setDeployBefore').addEventListener('change', (e) =>
-  saveSettings({ deployBeforeLaunch: e.target.checked }));
-$('setAutoClean').addEventListener('change', (e) =>
-  saveSettings({ autoCleanGameDir: e.target.checked }));
 
 $('setVerifyMs').addEventListener('change', (e) => {
   let n = parseInt(e.target.value, 10);
@@ -1226,58 +1150,12 @@ $('setVerifyMs').addEventListener('change', (e) => {
   saveSettings({ verifyMs: n });
 });
 
-$('setLaunchArgs').addEventListener('change', (e) => {
-  const v = e.target.value.trim();
-  if (!v) {
-    e.target.value = DEFAULT_SETTINGS.launchArgs;
-    return saveSettings({ launchArgs: DEFAULT_SETTINGS.launchArgs });
-  }
-  if (!v.includes('-start=')) {
-    toast('警告：缺少 -start=，游戏可能弹「请使用启动器」', 'err');
-  }
-  saveSettings({ launchArgs: v });
-});
-
-$('btnResetArgs').addEventListener('click', () => {
-  $('setLaunchArgs').value = DEFAULT_SETTINGS.launchArgs;
-  saveSettings({ launchArgs: DEFAULT_SETTINGS.launchArgs });
-});
-
-// 加载器路径
-$('btnPickLoader').addEventListener('click', async () => {
-  const p = await api.pickDll('选择主加载器 DLL');
-  if (!p) return;
-  $('setLoaderPath').textContent = p;
-  $('setLoaderPath').title = p;
-  saveSettings({ loaderDll: p });
-});
-
-$('btnResetLoader').addEventListener('click', () => {
-  $('setLoaderPath').textContent = '（内置）';
-  $('setLoaderPath').title = '';
-  saveSettings({ loaderDll: '' });
-});
-
-$('btnPickLua').addEventListener('click', async () => {
-  const p = await api.pickDll('选择 AzurLua 引导 DLL');
-  if (!p) return;
-  $('setLuaPath').textContent = p;
-  $('setLuaPath').title = p;
-  saveSettings({ azurLuaDll: p });
-});
-
-$('btnResetLua').addEventListener('click', () => {
-  $('setLuaPath').textContent = '（内置）';
-  $('setLuaPath').title = '';
-  saveSettings({ azurLuaDll: '' });
-});
-
 // 调试
 $('setDebugLog').addEventListener('change', async (e) => {
   const on = e.target.checked;
   try {
     await api.setDebugLog(on);
-    saveSettings({ debugLog: on });
+    savedSettings.debugLog = on;
   } catch (err) {
     toast(err.message, 'err');
     e.target.checked = !on;
@@ -1287,7 +1165,7 @@ $('setDebugLog').addEventListener('change', async (e) => {
 $('btnOpenLogDir').addEventListener('click', async () => {
   try {
     const eng = await api.inspectEngine();
-    await api.openFolder(eng.dir);
+    await api.openEngine();
   } catch (e) { toast(e.message, 'err'); }
 });
 
@@ -1346,7 +1224,7 @@ $('btnSetOpenData').addEventListener('click', () => api.openDataDir());
 $('btnSetOpenEngine').addEventListener('click', async () => {
   try {
     const eng = await api.inspectEngine();
-    await api.openFolder(eng.dir);
+    await api.openEngine();
   } catch (e) { toast(e.message, 'err'); }
 });
 
