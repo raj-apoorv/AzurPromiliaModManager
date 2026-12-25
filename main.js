@@ -255,7 +255,8 @@ handle('game:pick', async () => {
 });
 
 handle('game:inspect', async () => {
-  return await core.inspectGameDir(path.dirname((await selectedGame()).exe));
+  const { exe } = await selectedGame();
+  return core.inspectGameDir(path.dirname(exe), exe);
 });
 
 // ─────────────────────────────────────────────────────────────
@@ -570,11 +571,10 @@ handle('config:import', async () => {
 handle('game:launchCheck', async (_event, { useAzurLua }) => {
   const steps = require('./lib/steps');
   const exe = await verifyGame(await selectedGame());
-  const st = await core.loadState();
   return steps.collectSteps(path.dirname(exe), {
+    exe,
     dll: core.engineLoaderDll(),
     useAzurLua: useAzurLua === true,
-    settings: st.settings,
   });
 });
 
@@ -600,16 +600,19 @@ handle('game:launchInjected', async (event, { useAzurLua }) => mutate(async () =
   try {
     const selection = await selectedGame();
     const r = await core.launchGameInjected(selection, { useAzurLua: useAzurLua === true, onProgress: send });
-    injectedGame = { pid: r.pid, exe: selection.exe };
+    if (r.alive) injectedGame = { pid: r.pid, exe: selection.exe };
     await core.updateState(state => { state.lastLaunch = new Date().toISOString(); });
-    return { ok: true, ...r };
+    return r;
   } catch (error) {
     send('✗ ' + error.message);
     return { ok: false, error: error.message, blockers: error.blockers || null };
   }
 }));
 
-handle('game:diagnose', async () => core.diagnose(path.dirname((await selectedGame()).exe)));
+handle('game:diagnose', async () => {
+  const { exe } = await selectedGame();
+  return core.diagnose(path.dirname(exe), exe);
+});
 
 handle('app:openDataDir', async () => {
   shell.openPath(core.appDataDir());

@@ -24,6 +24,8 @@ jobs:
       - name: Check English translations
         run: node scripts/check-i18n.js --strict
       - run: npm ci
+      - name: Verify JP launch diagnostics
+        run: node scripts/check-launch.js
       - run: npm run build:dir
       - run: node scripts/check-release.js
       - name: Upload Windows build

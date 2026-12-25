@@ -1141,37 +1141,26 @@ async function doLaunch(mode) {
   btn.disabled = true;
   btn.innerHTML = '<span class="spin"></span> ' + t('启动中…');
 
-  const tips = [
-    t('启动前校验游戏与引擎文件…'),
-    t('创建游戏进程…'),
-    t('注入加载器…'),
-    t('游戏启动中…'),
-  ];
-  let ti = 0;
-  const tipTimer = setInterval(() => {
-    if (ti < tips.length) {
-      appendLog(tips[ti++]);
-    }
-  }, 2500);
-
   try {
     const r = await api.launchInjected({ gameDir: state.gameDir, useAzurLua: useLua });
     if (!r.ok) {
+      if (r.detail) appendLog(r.detail);
       const msg = r.blockers && r.blockers.length
         ? r.blockers.map(b => b.title).join(t('；'))
-        : String(r.error || '').split('\n')[0];
+        : r.detail || String(r.error || '').split('\n')[0];
       toast(msg, 'err');
-      if (r.blockers) r.blockers.forEach(b => appendLog('✗ ' + t('{0}：{1}', b.title, b.detail)));
       return;
     }
-    if (r.alive) toast(t('注入成功 PID {0}', r.pid), 'ok');
-    else toast(t('注入完成但游戏已退出'), 'err');
-    if (r.detail) appendLog(r.detail);
+    const failedExtras = r.injection?.extras?.filter(module => module.error) || [];
+    if (failedExtras.length) {
+      toast(t('游戏已启动，但附加模块加载失败：{0}', failedExtras.map(module => module.file).join(', ')), 'err');
+    } else {
+      toast(t('游戏已启动并加载 Mod 加载器（PID {0}）', r.pid), 'ok');
+    }
   } catch (e) {
     toast(e.message, 'err');
     appendLog('✗ ' + e.message);
   } finally {
-    clearInterval(tipTimer);
     btn.disabled = false;
     btn.innerHTML = oldText;
   }
