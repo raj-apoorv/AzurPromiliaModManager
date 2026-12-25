@@ -2,7 +2,7 @@ name: Windows build check
 
 on:
   push:
-    branches: [security/harden-mod-manager, compatibility/jp-v0.1.3]
+    branches: [compatibility/jp-portable-uac]
   pull_request:
   workflow_dispatch:
 
@@ -26,6 +26,11 @@ jobs:
       - run: npm ci
       - name: Verify JP launch and mod reload
         run: node scripts/check-launch.js
+      - name: Check the mod review and deployment rules
+        run: node scripts/check-mod-review.js
+      - name: Build and check the portable UAC helper
+        shell: pwsh
+        run: ./scripts/build-portable-helper.ps1
       - run: npm run build:dir
       - run: node scripts/check-release.js
       - name: Upload Windows build

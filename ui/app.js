@@ -568,6 +568,7 @@ function renderDetail(d) {
   add(t('作者'), m.author ? escapeHtml(m.author) : '');
   add(t('入口'), m.entry ? `<code>${escapeHtml(m.entry)}</code>` : '');
   add(t('体积'), fmtBytes(m.sizeBytes));
+  add(t('Mod 内容检查'), d.review ? escapeHtml(d.review) : '');
   add(t('内容'), [
     m.textures ? t('贴图 {0}', m.textures) : '',
     m.buffers ? t('缓冲 {0}', m.buffers) : '',

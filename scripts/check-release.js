@@ -10,6 +10,7 @@
 const fs = require('fs');
 const path = require('path');
 const { verifyEngine } = require('../lib/launch-trust');
+const { createHash } = require('crypto');
 
 const root = path.resolve(process.argv[2] || path.join(__dirname, '..', 'dist', 'win-unpacked'));
 
@@ -82,6 +83,14 @@ if (fs.existsSync(asarPath)) {
     const catalog = english?.size > 0 && Number.isFinite(localeBase)
       ? JSON.parse(buf.toString('utf8', localeBase, localeBase + english.size)) : {};
     ok(catalog['界面语言 / Language'] === 'Language', '已打包英文界面');
+    const integrity = header.files?.lib?.files?.['portable-launch-integrity.json'];
+    const manifestBase = base + Number(integrity?.offset);
+    const manifest = integrity?.size > 0 && Number.isFinite(manifestBase)
+      ? JSON.parse(buf.toString('utf8', manifestBase, manifestBase + integrity.size)) : {};
+    const helper = path.join(root, 'AzurPortableLaunch.exe');
+    const helperHash = fs.existsSync(helper)
+      ? createHash('sha256').update(fs.readFileSync(helper)).digest('hex') : null;
+    ok(!!helperHash && helperHash === manifest.sha256, '已打包校验过的便携日服启动助手');
     const notice = header.files?.ui?.files?.['loader-notice.html'];
     ok(Number.isInteger(notice?.size) && notice.size > 0, '已打包游戏加载通知');
     let pk = null;

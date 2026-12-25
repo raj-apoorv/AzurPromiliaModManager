@@ -198,7 +198,7 @@ function registerHotkeys() {
             if (!s2.game) return;
             await mutate(async () => {
               const r = await core.launchGameInjected(s2.game);
-              rememberModLaunch(s2.game.exe, r);
+              if (r.pid) rememberModLaunch(s2.game.exe, r);
             });
           } catch { /* ignore */ }
         });
@@ -423,18 +423,23 @@ handle('mods:scan', async () => {
 
 // mod 详情：返回原始元数据 + 文件树
 handle('mods:detail', async (_event, folder) => {
-  return core.getModDetail(await core.findRepoMod(folder));
+  const mod = await core.findRepoMod(folder);
+  const detail = await core.getModDetail(mod);
+  const review = await mods.reviewMod(mod.path);
+  return { ...detail, review: require('./lib/mod-review').reviewSummary(review) };
 });
 
 handle('mods:toggle', async (_event, { folder, enabled }) => mutate(async () => {
   if (typeof enabled !== 'boolean') throw new Error(t('开关值无效'));
   const mod = await core.findRepoMod(folder);
   if (enabled) {
+    const review = await mods.reviewMod(mod.path);
+    if (review.problem) throw new Error(review.problem);
     const result = await dialog.showMessageBox(win, {
       type: 'warning',
       title: t('启用 Mod'),
       message: t('只启用你信任的 Mod'),
-      detail: mod.name + (mod.type === 'azurlua'
+      detail: mod.name + '\n' + require('./lib/mod-review').reviewSummary(review) + (mod.type === 'azurlua'
         ? t('\n此 Mod 的 Lua 脚本可以在游戏进程内运行并调用游戏 API。')
         : t('\n此 Mod 的配置会由游戏进程中的 3DMigoto 读取。')),
       buttons: [t('取消'), t('启用')],
@@ -617,7 +622,8 @@ handle('game:launchInjected', async (event, { useAzurLua }) => mutate(async () =
     const result = await dialog.showMessageBox(win, {
       type: 'warning',
       title: 'AzurLua',
-      message: t('启动时允许已启用的 Lua Mod 调用游戏 API？'),
+      message: t('允许已启用的 Lua Mod 在游戏权限下运行？'),
+      detail: t('日服管理员启动时，Lua Mod 也会在管理员权限的游戏进程中运行。'),
       buttons: [t('取消'), t('启动')],
       defaultId: 0,
       cancelId: 0,
@@ -627,7 +633,7 @@ handle('game:launchInjected', async (event, { useAzurLua }) => mutate(async () =
   try {
     const selection = await selectedGame();
     const r = await core.launchGameInjected(selection, { useAzurLua: useAzurLua === true, onProgress: send });
-    rememberModLaunch(selection.exe, r);
+    if (r.pid) rememberModLaunch(selection.exe, r);
     await core.updateState(state => { state.lastLaunch = new Date().toISOString(); });
     return r;
   } catch (error) {

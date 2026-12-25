@@ -40,3 +40,6 @@ selftest.js
 
 # 版本发布说明草稿（内容已并入 README 更新记录）
 0.1.*.md
+
+/.portable-helper/
+/lib/portable-launch-integrity.json
