@@ -55,7 +55,7 @@ function stripCommentsByLine(src) {
   }).join('\n');
 }
 
-const jsFiles = ['main.js', 'preload.js', 'ui/app.js',
+const jsFiles = ['main.js', 'preload.js', 'ui/app.js', 'ui/replacement.js',
   ...fs.readdirSync(path.join(ROOT, 'lib')).filter(f => f.endsWith('.js')).map(f => 'lib/' + f)];
 
 const LIT = String.raw`(?:'(?:\\[\s\S]|[^\\'\n])*'|"(?:\\[\s\S]|[^\\"\n])*"|\x60(?:\\[\s\S]|[^\\\x60])*\x60)`;

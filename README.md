@@ -291,6 +291,28 @@ v0.1.0 已修复。仓库现在在 `exe 同级目录\mods\`。
 
 ---
 
+## Replacement Mods
+
+Use **Replacement Mods** for packages that supply entire files to copy over existing game files. Select the game executable, then open the tab and choose **Import Folder**, **Import ZIP**, or **Add Files**. Extract RAR and 7z packages first and select their extracted folder.
+
+Confirm each path relative to the game folder using the mod's instructions. The tab suggests matching paths when the package mirrors the game directory. For packages with a wrapper folder, select the folder that actually mirrors the game or enter the paths yourself. Leave a target blank to skip its file. Enter the original SHA-256 if the author supplies one, then choose **Save to Library**. Importing copies only the mapped replacement files into `replacement_mods` next to the app.
+
+Close the game, official launcher, and any updater before choosing **Install** or **Uninstall**. Install backs up each original outside the game and verifies any supplied original hash. Uninstall restores the recorded originals and stops if a target has unexpected contents. Mods with overlapping targets must be installed separately. Keep the original backups and records under `replacement_mods` when moving or updating the portable app. If an operation is interrupted, the tab offers **Restore originals**.
+
+A package can include a UTF-8 `replacement-mod.json` manifest at its root or inside a wrapper folder. Source paths are relative to the manifest and target paths are relative to the game directory.
+
+```json
+{
+  "schemaVersion": 1,
+  "name": "Example replacement mod",
+  "files": [
+    { "source": "files/example.pak", "target": "Content/Paks/example.pak" }
+  ]
+}
+```
+
+An optional `originalSha256` on each entry checks the clean game file against the mod author's expected hash. This tab handles replacement of existing files. Installing dependencies, applying binary patches, editing the registry, or running an installer requires the package's original instructions.
+
 ## 界面语言 / Language
 
 设置 → 外观 → 「界面语言 / Language」可选 跟随系统 / 简体中文 / English，切换后界面会重新加载。

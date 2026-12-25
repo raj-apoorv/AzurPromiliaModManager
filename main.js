@@ -7,6 +7,7 @@ const fs = require('fs');
 const core = require('./lib/core');
 const i18n = require('./lib/i18n');
 const { t } = i18n;
+const { registerReplacementIpc, whileGameStarting, isChangingGameFiles } = require('./lib/replacement-ipc');
 
 let win = null;
 
@@ -93,6 +94,9 @@ function createWindow() {
   win.on('resize', persistBounds);
   win.on('move', persistBounds);
 
+  win.on('close', event => {
+    if (isChangingGameFiles()) event.preventDefault();
+  });
   win.on('closed', () => { win = null; });
 }
 
@@ -128,7 +132,7 @@ function registerHotkeys() {
           try {
             const s2 = await core.loadState();
             if (!s2.gameDir) return;
-            await core.launchGameInjected(s2.gameDir, {});
+            await whileGameStarting(() => core.launchGameInjected(s2.gameDir, {}));
           } catch { /* ignore */ }
         });
       } catch { /* ignore */ }
@@ -321,6 +325,23 @@ ipcMain.handle('mods:importPaths', async (e, { paths, onDup }) => {
   return all;
 });
 
+function importReviewNotes(review) {
+  const notes = [];
+  if (review.executables) notes.push(t('发现 {0} 个可执行文件或启动脚本。', review.executables));
+  if (review.lua) notes.push(t('发现 {0} 个 Lua 脚本。', review.lua));
+  if (review.externalReferences) notes.push(t('发现配置引用了外部路径或加载器设置。'));
+  if (review.codeReferences) notes.push(t('脚本引用了文件访问或命令执行相关 API。'));
+  if (review.htmlReferences) notes.push(t('配置或脚本含有 HTML 脚本标记。'));
+  if (review.links) notes.push(t('发现链接、重定向或不安全路径。'));
+  if (review.partial) notes.push(t('已达到检查上限，仅检查了部分内容。'));
+  if (review.skipped) notes.push(t('无法预览此包的全部内容。'));
+  return notes;
+}
+
+registerReplacementIpc({
+  isOwnUiEvent, getWindow: () => win, loadState: core.loadState, reviewNotes: importReviewNotes,
+});
+
 ipcMain.handle('mods:reviewImport', async (event, request) => {
   const paths = request?.paths;
   if (!isOwnUiEvent(event) || !Array.isArray(paths) ||
@@ -332,15 +353,7 @@ ipcMain.handle('mods:reviewImport', async (event, request) => {
   for (const file of paths.slice(0, 16)) {
     const review = await reviewImport(file);
     const name = path.basename(file).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, ' ').slice(0, 160);
-    const notes = [];
-    if (review.executables) notes.push(t('发现 {0} 个可执行文件或启动脚本。', review.executables));
-    if (review.lua) notes.push(t('发现 {0} 个 Lua 脚本。', review.lua));
-    if (review.externalReferences) notes.push(t('发现配置引用了外部路径或加载器设置。'));
-    if (review.codeReferences) notes.push(t('脚本引用了文件访问或命令执行相关 API。'));
-    if (review.htmlReferences) notes.push(t('配置或脚本含有 HTML 脚本标记。'));
-    if (review.links) notes.push(t('发现链接、重定向或不安全路径。'));
-    if (review.partial) notes.push(t('已达到检查上限，仅检查了部分内容。'));
-    if (review.skipped) notes.push(t('无法预览此包的全部内容。'));
+    const notes = importReviewNotes(review);
     if (notes.length) flagged = true;
     lines.push(name + '\n' + t('检查了 {0} 个文件，其中 {1} 个是 INI 配置。', review.files, review.ini)
       + (notes.length ? '\n' + notes.join(' ') : ''));
@@ -585,7 +598,7 @@ ipcMain.handle('game:launchCheck', async (_e, { gameDir, useAzurLua }) => {
 });
 
 ipcMain.handle('game:launch', async (_e, gameDir) => {
-  const pid = core.launchGame(gameDir);
+  const pid = await whileGameStarting(() => core.launchGame(gameDir));
   const state = await core.loadState();
   state.gameDir = gameDir;
   state.lastLaunch = new Date().toISOString();
@@ -599,11 +612,11 @@ ipcMain.handle('game:launchInjected', async (e, { gameDir, useAzurLua, verifyMs 
   const send = (msg) => e.sender.send('deploy:log', msg);
   send(t('── 启动并注入 ──'));
   try {
-    const r = await core.launchGameInjected(gameDir, {
+    const r = await whileGameStarting(() => core.launchGameInjected(gameDir, {
       useAzurLua,
       verifyMs,
       onProgress: (msg) => send(launchText(msg)),
-    });
+    }));
     for (const s of r.steps) {
       if (s.error) send(`  ✗ ${s.step} ${s.file || ''}: ${launchText(s.error)}`);
       else send(`  ✓ ${s.step} ${s.file || ''} ${s.ms ? s.ms + 'ms' : ''} ${s.base || ''}`);

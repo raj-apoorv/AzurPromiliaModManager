@@ -61,6 +61,10 @@
         <svg viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="3" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="3" y="14" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="14" width="7" height="7" rx="1.5" stroke="currentColor" stroke-width="1.7"/></svg>
         <span>Mod 库</span>
       </button>
+      <button class="nav-item" data-view="replacement" id="navReplacement">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 8h13m0 0-3-3m3 3-3 3M19 16H6m0 0 3 3m-3-3 3-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>文件替换 Mod</span>
+      </button>
       <button class="nav-item" data-view="deploy">
         <svg viewBox="0 0 24 24" fill="none"><path d="M12 3v12m0 0l-4-4m4 4l4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
         <span>部署</span>
@@ -175,6 +179,48 @@
             <div class="empty-step"><b>3</b> UAC 弹窗点「是」</div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section class="view" id="view-replacement">
+      <div class="view-head">
+        <div>
+          <h1>文件替换 Mod</h1>
+          <p class="muted" id="replacementGame">请先选择游戏 exe</p>
+        </div>
+        <div class="view-head-actions replacement-actions">
+          <button class="btn btn-ghost" id="replacementOpen">打开仓库</button>
+          <button class="btn btn-ghost" id="replacementFolder">导入文件夹</button>
+          <button class="btn btn-ghost" id="replacementZip">导入 ZIP</button>
+          <button class="btn btn-primary" id="replacementFiles">添加文件</button>
+        </div>
+      </div>
+      <p class="tip-bar" id="replacementStatus" role="status" hidden></p>
+
+      <form class="panel replacement-draft" id="replacementDraft" hidden>
+        <div class="replacement-draft-head">
+          <label>
+            <span>Mod 名称</span>
+            <input class="input-text" type="text" maxlength="120" id="replacementName" required>
+          </label>
+          <label>
+            <span>搜索程序包文件</span>
+            <input class="input-text" type="search" id="replacementFilter">
+          </label>
+        </div>
+        <p class="muted">按 Mod 说明填写游戏相对路径。留空的文件不会导入。</p>
+        <p class="replacement-warning" id="replacementWarnings" hidden></p>
+        <div class="replacement-map" id="replacementMapping"></div>
+        <button class="btn btn-ghost" type="button" id="replacementMore" hidden>显示更多文件</button>
+        <div class="replacement-draft-foot">
+          <span class="muted" id="replacementMapped"></span>
+          <button class="btn btn-ghost" type="button" id="replacementCancel">取消</button>
+          <button class="btn btn-primary" id="replacementSave">保存到仓库</button>
+        </div>
+      </form>
+
+      <div class="replacement-list" id="replacementList">
+        <p class="muted">导入要替换的文件，安装时会备份原文件。</p>
       </div>
     </section>
 
@@ -667,5 +713,6 @@
 <div class="toast-host" id="toastHost"></div>
 
 <script src="app.js"></script>
+<script src="replacement.js"></script>
 </body>
 </html>

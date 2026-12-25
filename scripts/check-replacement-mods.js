@@ -1,0 +1,150 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { execFile } = require('node:child_process');
+const { createHash } = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { promisify } = require('node:util');
+const { inspectPackage } = require('../lib/replacement-package');
+const { ReplacementMods } = require('../lib/replacement-mods');
+const { withReplacementLock } = require('../lib/replacement-lock');
+const { zipEntry } = require('./check-import-review');
+
+const digest = value => createHash('sha256').update(value).digest('hex');
+const content = file => fs.readFile(file, 'utf8');
+
+async function check() {
+  const temporary = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'azur-replacement-'));
+  try {
+    const game = path.join(temporary, 'game');
+    const source = path.join(temporary, 'mod');
+    const manager = path.join(temporary, 'manager');
+    await fs.mkdir(path.join(game, 'data'), { recursive: true });
+    await fs.mkdir(path.join(source, 'data'), { recursive: true });
+    await fs.mkdir(manager);
+
+    const gameA = path.join(game, 'data', 'a.pak');
+    const gameB = path.join(game, 'data', 'b.pak');
+    const modA = path.join(source, 'data', 'a.pak');
+    const modB = path.join(source, 'data', 'b.pak');
+    await fs.writeFile(gameA, 'original A');
+    await fs.writeFile(gameB, 'original B');
+    await fs.writeFile(modA, 'replacement A');
+    await fs.writeFile(modB, 'replacement B');
+    await fs.writeFile(path.join(source, 'readme.txt'), 'Fixture instructions');
+
+    const directory = path.join(manager, 'replacement_mods');
+    let checks = 0;
+    let failAt = -1;
+    const book = new ReplacementMods(directory, () => {
+      if (++checks === failAt) throw new Error('Simulated interrupted write');
+    });
+    const selection = { kind: 'folder', paths: [source] };
+    const folder = await inspectPackage(selection, game);
+    assert.deepEqual(folder.entries.map(row => row.target), ['data/a.pak', 'data/b.pak', '']);
+
+    const archive = path.join(temporary, 'mod.zip');
+    await fs.writeFile(archive, zipEntry('data/b.pak', 'archive B'));
+    const zip = { kind: 'zip', paths: [archive] };
+    assert.equal((await inspectPackage(zip, game)).entries[0].target, 'data/b.pak');
+    const fromZip = await book.add(zip, { name: 'ZIP example', rows: [{ source: 'data/b.pak', target: 'data/b.pak' }] });
+
+    const mapped = [
+      { source: 'data/a.pak', target: 'data/a.pak', originalSha256: digest('original A') },
+      { source: 'data/b.pak', target: 'data/b.pak' },
+    ];
+    await fs.writeFile(path.join(source, 'replacement-mod.json'), JSON.stringify({
+      schemaVersion: 1, name: 'Example from manifest', files: mapped,
+    }));
+    const manifest = await inspectPackage(selection);
+    assert.equal(manifest.name, 'Example from manifest');
+    assert.equal(manifest.entries[0].originalSha256, mapped[0].originalSha256);
+
+    await assert.rejects(book.add(selection, {
+      name: 'Path check', rows: [{ source: 'data/a.pak', target: '../escape.pak' }],
+    }), /unsafe path/);
+    await assert.rejects(book.add(selection, {
+      name: 'File stream check', rows: [{ source: 'data/a.pak', target: 'data/a.pak:stream' }],
+    }), /unsafe path/);
+    await assert.rejects(book.add(selection, {
+      name: 'Alias check', rows: [...mapped, { source: 'data/a.pak', target: 'DATA/A.PAK' }],
+    }), /same target/);
+
+    const mod = await book.add(selection, { name: manifest.name, rows: manifest.entries });
+    assert.equal(await content(gameA), 'original A');
+    assert.equal(await content(gameB), 'original B');
+    await fs.writeFile(gameA, 'different version');
+    await assert.rejects(book.install(mod, game), /original SHA-256 does not match/);
+    assert.equal(await content(gameB), 'original B');
+    await fs.writeFile(gameA, 'original A');
+
+    checks = 0;
+    failAt = 4; // Second target, after the first target has already been replaced.
+    await assert.rejects(book.install(mod, game), /Simulated interrupted write/);
+    assert.equal(await content(gameA), 'original A');
+    assert.equal(await content(gameB), 'original B');
+    assert.equal((await book.list()).find(row => row.id === mod).active, null);
+    failAt = -1;
+
+    await book.install(mod, game);
+    assert.equal(await content(gameA), 'replacement A');
+    assert.equal(await content(gameB), 'replacement B');
+    await assert.rejects(book.install(fromZip, game), /already installed and replaces/);
+
+    const instanceAfterRestart = new ReplacementMods(directory, () => {});
+    const active = (await instanceAfterRestart.list()).find(row => row.id === mod).active;
+    assert.equal(active.gameRoot, await fs.realpath(game));
+    assert.equal(active.phase, 'installed');
+    const backup = path.join(directory, mod, 'backups', active.id);
+    assert.equal(await content(path.join(backup, 'originals', 'data', 'a.pak')), 'original A');
+    await fs.writeFile(gameB, 'updated B');
+    await assert.rejects(instanceAfterRestart.uninstall(mod), /changed this file/);
+    assert.equal(await content(gameB), 'updated B');
+    assert.equal(await content(gameA), 'replacement A');
+    await fs.writeFile(gameB, 'replacement B');
+
+    // Simulate exiting after restoring one target with the active journal still present.
+    await fs.writeFile(gameA, 'original A');
+    await fs.writeFile(path.join(directory, mod, 'active.json'), JSON.stringify({ ...active, phase: 'restoring' }));
+    await instanceAfterRestart.uninstall(mod);
+    assert.equal(await content(gameA), 'original A');
+    assert.equal(await content(gameB), 'original B');
+    assert.equal(await content(path.join(backup, 'originals', 'data', 'a.pak')), 'original A');
+    assert.equal(JSON.parse(await content(path.join(backup, 'record.json'))).phase, 'restored');
+
+    const loneFile = path.join(source, 'data', 'a.pak');
+    const loose = { kind: 'files', paths: [loneFile] };
+    assert.equal((await inspectPackage(loose, game)).entries[0].target, '');
+    const external = path.join(temporary, 'external');
+    await fs.mkdir(external);
+    await fs.writeFile(path.join(external, 'a.pak'), 'outside game');
+    await fs.symlink(external, path.join(game, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+    const redirected = await book.add(loose, { name: 'Linked target', rows: [{ source: 'a.pak', target: 'link/a.pak' }] });
+    await assert.rejects(book.install(redirected, game), /file link|unsafe path/);
+    assert.equal(await content(path.join(external, 'a.pak')), 'outside game');
+
+    await book.install(fromZip, game);
+    assert.equal(await content(gameB), 'archive B');
+    await book.uninstall(fromZip);
+    assert.equal(await content(gameB), 'original B');
+
+    await withReplacementLock(async () => {
+      await assert.rejects(withReplacementLock(() => {}), /another mod manager/i);
+      if (process.platform === 'win32') {
+        const run = promisify(execFile);
+        const code = "require('./lib/replacement-lock').withReplacementLock(() => {}).then(() => process.exitCode = 2, () => console.log('Locked'))";
+        const { stdout } = await run(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..') });
+        assert.match(stdout, /Locked/);
+      }
+    });
+  } finally {
+    await fs.rm(temporary, { recursive: true, force: true });
+  }
+}
+
+check().then(() => console.log('Replacement import, install, restore, and conflict checks passed')).catch(error => {
+  console.error(error);
+  process.exitCode = 1;
+});

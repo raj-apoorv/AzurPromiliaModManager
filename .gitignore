@@ -18,6 +18,7 @@ bundle/engine/d3dx_user.ini
 
 # user mod repository
 mods/
+replacement_mods/
 
 # temp
 *.log

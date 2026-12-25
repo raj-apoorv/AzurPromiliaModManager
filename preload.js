@@ -67,6 +67,15 @@ toggleMod: (a) => ipcRenderer.invoke('mods:toggle', a),
     try { return webUtils.getPathForFile(file); } catch { return null; }
   },
 
+  replacement: {
+    list: () => ipcRenderer.invoke('replacement:list'),
+    open: () => ipcRenderer.invoke('replacement:open'),
+    pick: (kind) => ipcRenderer.invoke('replacement:pick', kind),
+    save: (request) => ipcRenderer.invoke('replacement:save', request),
+    install: (id) => ipcRenderer.invoke('replacement:install', id),
+    uninstall: (id) => ipcRenderer.invoke('replacement:uninstall', id),
+  },
+
   // 设置相关
   pickDll: (title) => ipcRenderer.invoke('dialog:pickDll', title),
   cacheInfo: () => ipcRenderer.invoke('cache:info'),

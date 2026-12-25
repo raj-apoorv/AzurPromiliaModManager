@@ -196,6 +196,7 @@ $('btnPickGame').addEventListener('click', async () => {
     s.gameDir = dir;
     await api.saveState(s);
     await refreshAll();
+    if ($('view-replacement').classList.contains('active')) window.dispatchEvent(new Event('replacement:refresh'));
     toast(t('已选择游戏 exe'), 'ok');
   } catch (e) {
     toast(e.message, 'err');
@@ -1017,6 +1018,7 @@ async function isElevated() {
 }
 
 window.addEventListener('dragenter', async (e) => {
+  if ($('view-replacement').classList.contains('active')) return;
   if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
 
   if (await isElevated()) {
@@ -1042,6 +1044,11 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   dragDepth = 0;
   $('dropOverlay').classList.remove('on');
+
+  if ($('view-replacement').classList.contains('active')) {
+    toast(t('请使用此页的导入按钮添加替换文件。'));
+    return;
+  }
 
   if (await isElevated()) {
     toast(t('当前是管理员模式，Windows 会拦截拖入。请用「导入 Mod」按钮'), 'err');
