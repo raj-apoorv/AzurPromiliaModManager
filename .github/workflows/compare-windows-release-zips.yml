@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   compare:
-    if: github.repository == 'raj-apoorv/AzurPromiliaModManager' && github.event.before == 'fb6fa7c64c7a6f08c06755b6480add95d00c22ac'
+    if: github.repository == 'raj-apoorv/AzurPromiliaModManager' && github.event.before == '6526770389831d7388bd6f3c1df683f4c732451d'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -29,15 +29,15 @@ jobs:
         run: |
           python3 - <<'PY'
           import collections, hashlib, json, os, pathlib, re, struct, zipfile
-          
+
           HERE = pathlib.Path(os.environ["RUNNER_TEMP"]) / "azur-zip-comparison"
-          
+
           def sha(stream):
               digest = hashlib.sha256()
               for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                   digest.update(chunk)
               return digest.hexdigest()
-          
+
           def inventory(zip_path):
               with zipfile.ZipFile(zip_path) as archive:
                   members = [entry for entry in archive.infolist() if not entry.is_dir() and not entry.filename.endswith(("/", "\\")) and not (entry.external_attr & 16)]
@@ -57,7 +57,7 @@ jobs:
                           assert entry.file_size <= 64 * 1024**2
                           app = archive.read(entry)
                   return files, asar(app)
-          
+
           def asar(payload):
               assert payload is not None and len(payload) > 16
               header_size = struct.unpack_from("<I", payload, 4)[0]
@@ -75,10 +75,10 @@ jobs:
                           continue
                       files[name] = {"unpacked": bool(value.get("unpacked")), "size": value.get("size"), "link": value.get("link")}
                       if name == "lib/launch-trust.js" and "offset" in value and not value.get("unpacked"):
-                      offset = 8 + header_size + int(value["offset"])
-                      assert 0 <= offset <= offset + value["size"] <= len(payload) and value["size"] < 65536
-                      selected[name] = payload[offset:offset+value["size"]].decode("utf-8")
-                  if not (name == "package.json" or name.endswith("/package.json")) or value.get("unpacked") or "offset" not in value:
+                          offset = 8 + header_size + int(value["offset"])
+                          assert 0 <= offset <= offset + value["size"] <= len(payload) and value["size"] < 65536
+                          selected[name] = payload[offset:offset+value["size"]].decode("utf-8")
+                      if not (name == "package.json" or name.endswith("/package.json")) or value.get("unpacked") or "offset" not in value:
                           continue
                       off = 8 + header_size + int(value["offset"])
                       size = value["size"]
@@ -90,7 +90,7 @@ jobs:
                           modules[name] = [item.get("name"), item.get("version")]
               walk(header, "")
               return {"files": files, "package": package, "modules": modules, "selected": selected}
-          
+
           original, old_app = inventory(HERE / "original.zip")
           patched, new_app = inventory(HERE / "patched.zip")
           old_only, new_only = sorted(original.keys() - patched.keys()), sorted(patched.keys() - original.keys())
@@ -100,7 +100,7 @@ jobs:
           old_engine, new_engine = [{p for p in v if p.startswith("resources/bundle/engine/")} for v in (original, patched)]
           old_app_only = sorted(old_app["files"].keys() - new_app["files"].keys())
           new_app_only = sorted(new_app["files"].keys() - old_app["files"].keys())
-          
+
           def listing(items, limit=185):
               paths = [re.sub(r"[^A-Za-z0-9._@+/() -]", "?", p) for p in items]
               if not paths:
@@ -112,7 +112,7 @@ jobs:
                       return (text or p[:limit]) + f" (+{len(paths) - i} more)"
                   text = proposed
               return text
-          
+
           def deps(meta, files):
               candidates = list(meta["modules"].values())
               declared = {**meta["package"].get("devDependencies", {}), **meta["package"].get("dependencies", {})}
@@ -122,16 +122,16 @@ jobs:
               versions += [f"{n}@{version}" for n,version in candidates if n == "koffi" or n.startswith("@koromix/")]
               native = sorted(p for p in files if p.endswith(".node"))
               return listing(list(dict.fromkeys(versions)), 150) + f"; native addons={len(native)}"
-          
+
           def compact_native(files):
               n = [p.split("node_modules/")[-1] for p in files if p.endswith(".node")]
               return f"{len(n)}: " + listing(sorted(n), 155)
-          
+
           def out(key, value):
               value = "".join(c if c.isprintable() else " " for c in value)[:230]
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
                   f.write(f"{key}={value}\n")
-          
+
           out("counts", f"Original {len(original)}; patched {len(patched)}; identical {len(same)}; changed at same path {len(changed)}; original-only {len(old_only)}; patched-only {len(new_only)}")
           out("oldonly", listing(old_only))
           out("newonly", listing(new_only))
@@ -151,7 +151,7 @@ jobs:
           out("outerdll", "Original only " + listing([p for p in old_only if p.endswith(".dll")], 85) + "; patched only " + listing([p for p in new_only if p.endswith(".dll")],85))
           out("oldother", listing([p for p in old_only if not p.startswith(("locales/","resources/app.asar.unpacked/node_modules/"))],185))
           out("newother", listing([p for p in new_only if not p.startswith(("locales/","resources/app.asar.unpacked/node_modules/"))],185))
-          
+
           with zipfile.ZipFile(HERE / "electron.zip") as z:
               official_runtime = {p.filename.lower() for p in z.infolist() if p.filename.lower().endswith(".dll") and "/" not in p.filename}
           external_core = sorted(p for p in official_runtime if p not in patched)
