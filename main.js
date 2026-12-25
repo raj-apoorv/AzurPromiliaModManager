@@ -172,7 +172,7 @@ function registerHotkeys() {
             if (!s2.game) return;
             await mutate(async () => {
               const r = await core.launchGameInjected(s2.game);
-              injectedGame = { pid: r.pid, exe: s2.game.exe };
+              injectedGame = r.alive ? { pid: r.pid, exe: s2.game.exe } : null;
             });
           } catch { /* ignore */ }
         });
@@ -600,7 +600,7 @@ handle('game:launchInjected', async (event, { useAzurLua }) => mutate(async () =
   try {
     const selection = await selectedGame();
     const r = await core.launchGameInjected(selection, { useAzurLua: useAzurLua === true, onProgress: send });
-    if (r.alive) injectedGame = { pid: r.pid, exe: selection.exe };
+    injectedGame = r.alive ? { pid: r.pid, exe: selection.exe } : null;
     await core.updateState(state => { state.lastLaunch = new Date().toISOString(); });
     return r;
   } catch (error) {

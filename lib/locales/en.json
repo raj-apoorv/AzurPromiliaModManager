@@ -529,6 +529,7 @@
   "本次启动已写入 d3d11_log.txt（{0} 字节）": "The loader wrote d3d11_log.txt ({0} bytes) during this launch.",
   "{0}（PID {1}）在启动时退出，无法读取 Windows 退出代码。": "{0} (PID {1}) exited during startup. The Windows exit code could not be read.",
   "{0}（PID {1}）在启动时退出，Windows 退出代码为 {2}。": "{0} (PID {1}) exited during startup with Windows exit code {2}.",
+  "同一游戏程序仍在运行（PID {0}），此进程的 Mod 加载状态尚未确认。": "The same game executable is running under PID {0}. Mod loading in that process is unverified.",
   "无法检查游戏进程状态（Win32 {0}）": "Could not check the game process (Win32 {0}).",
   "游戏已启动，但附加模块加载失败：{0}": "The game started, but these add-ons failed to load: {0}",
   "游戏已启动并加载 Mod 加载器（PID {0}）": "The game started with the mod loader (PID {0}).",

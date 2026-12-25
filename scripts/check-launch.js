@@ -8,8 +8,18 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 async function checkWindowsProcess() {
   const w32 = require('../lib/win32');
-  const { hThread, hProcess } = w32.createProcess(process.execPath, '-e "process.exit(259)"', process.cwd());
+  const { pid, hThread, hProcess } = w32.createProcess(
+    process.execPath, '-e "process.exit(259)"', process.cwd(), { suspended: true },
+  );
   try {
+    let image;
+    try {
+      image = w32.processImage(pid);
+    } finally {
+      w32.resumeThread(hThread);
+    }
+    assert.ok(image, 'The process image is readable for the Windows child');
+    assert.equal(path.relative(process.execPath, image), '');
     let status = w32.processState(hProcess);
     for (let attempts = 0; status.alive && attempts < 100; attempts++) {
       await delay(50);
@@ -33,23 +43,29 @@ async function checkLaunch() {
   let processes = [{ pid: 4321, name: 'AzurPromiliaJP.exe' }];
   let snapshots = 0;
   let launchCount = 0;
+  let exitCode = 0xC0000005;
+  let observedProcesses = [];
+  const injectedPids = [];
   const closed = [];
   require.cache[win32Path] = { exports: {
     listProcesses: () => { snapshots++; return processes; },
+    findProcesses: name => observedProcesses.filter(process => process.name === name),
+    processImage: pid => observedProcesses.find(process => process.pid === pid)?.image || null,
     isElevated: () => false,
     createProcess: selected => {
       assert.equal(selected, exe);
       launchCount++;
       return { pid: 1234, hProcess: 'process', hThread: 'thread' };
     },
-    injectDll: (_pid, loader) => {
+    injectDll: (pid, loader) => {
+      injectedPids.push(pid);
       assert.equal(loader, dll);
       return { baseHex: '0x1234' };
     },
     resumeThread: () => 1,
     processState: handle => {
       assert.equal(handle, 'process');
-      return { alive: false, exitCode: 0xC0000005 };
+      return { alive: false, exitCode };
     },
     closeHandle: handle => closed.push(handle),
   } };
@@ -82,7 +98,26 @@ async function checkLaunch() {
     const result = await launchWithInject(gameDir, { exe, dll });
     assert.equal(result.ok, false);
     assert.match(result.detail, /AzurPromiliaJP\.exe \(PID 1234\).*0xC0000005/);
+    assert.equal(result.otherGamePid, null);
     assert.deepEqual(closed, ['thread', 'process']);
+
+    exitCode = 0;
+    observedProcesses = [
+      { pid: 1234, name: 'AzurPromiliaJP.exe', image: exe },
+      { pid: 2222, name: 'AzurPromiliaJP.exe', image: path.join(temp, 'AzurPromiliaJP.exe') },
+      { pid: 3333, name: 'AzurPromiliaJP.exe', image: null },
+      { pid: 4444, name: 'AzurPromiliaJP.exe', image: exe },
+    ];
+    const replaced = await launchWithInject(gameDir, { exe, dll, verifyMs: 0 });
+    assert.equal(replaced.ok, false);
+    assert.equal(replaced.otherGamePid, 4444);
+    assert.match(replaced.detail, /PID 1234.*0x00000000.*PID 4444.*unverified/);
+    assert.deepEqual(injectedPids, [1234, 1234]);
+
+    observedProcesses.pop();
+    const noVerifiedReplacement = await launchWithInject(gameDir, { exe, dll, verifyMs: 0 });
+    assert.equal(noVerifiedReplacement.otherGamePid, null);
+    assert.match(noVerifiedReplacement.detail, /PID 1234.*0x00000000/);
   } finally {
     if (originalWin32) require.cache[win32Path] = originalWin32;
     else delete require.cache[win32Path];
