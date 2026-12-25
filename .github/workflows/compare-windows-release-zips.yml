@@ -9,7 +9,7 @@ permissions: {}
 
 jobs:
   compare:
-    if: github.repository == 'raj-apoorv/AzurPromiliaModManager' && github.event.before == '6526770389831d7388bd6f3c1df683f4c732451d'
+    if: github.repository == 'raj-apoorv/AzurPromiliaModManager' && github.event.before == '9a4d4df624ef70f826a87a850f8116133c8e848c'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -161,7 +161,9 @@ jobs:
           out("winextras", "VC++ redistributable installer: original=" + str(any("/vc_redist" in "/"+p for p in original)) + ", patched=" + str(any("/vc_redist" in "/"+p for p in patched)))
           def tiny_file(zip_path, filename):
               with zipfile.ZipFile(zip_path) as z:
-                  matches = [p for p in z.infolist() if p.filename.replace("\\","/").lower().endswith("/"+filename)]
+                  def normalized(name):
+                      return name.replace("\\", "/").lower()
+                  matches = [p for p in z.infolist() if normalized(p.filename) == filename or normalized(p.filename).endswith("/" + filename)]
                   assert len(matches) == 1 and matches[0].file_size < 65536
                   return z.read(matches[0])
           trust = new_app["selected"].get("lib/launch-trust.js","")
@@ -169,12 +171,23 @@ jobs:
               full = "resources/bundle/engine/" + name
               before = tiny_file(HERE / "original.zip", full)
               after = tiny_file(HERE / "patched.zip", full)
-              normalize = lambda b: b.decode("utf-8-sig").replace("\r\n", "\n")
+              normalize = lambda b: b.removeprefix(b"\xef\xbb\xbf").replace(b"\r\n", b"\n")
               status = "identical bytes" if before == after else "line endings/BOM only" if normalize(before) == normalize(after) else "text differs after line ending normalization"
               out(f"text{i}", name + ": " + status)
               if i == 0:
                   expected = re.search(r"'AzurLua/runtime/bootstrap\.lua': '([0-9a-f]{64})'", trust)
                   out("lua_pin", "Patched Lua bootstrap digest matches launch check: " + str(bool(expected and hashlib.sha256(after).hexdigest() == expected[1])))
+          moved = []
+          removed = []
+          for full in old_only:
+              if not full.startswith("resources/app.asar.unpacked/lib/"):
+                  continue
+              name = full.removeprefix("resources/app.asar.unpacked/")
+              if name in new_app["files"] and not new_app["files"][name]["unpacked"]:
+                  moved.append(name)
+              elif name not in new_app["files"]:
+                  removed.append(name)
+          out("moved", f"{len(moved)} JS files moved into app.asar; {len(removed)} removed")
           report = {"outer_counts": {"original": len(original), "patched": len(patched), "same_sha256": len(same), "changed": len(changed)},
               "original_only": [original[p] for p in old_only], "patched_only": [patched[p] for p in new_only],
               "changed": {p: {"original": original[p], "patched": patched[p]} for p in changed},
@@ -247,6 +260,8 @@ jobs:
       - name: "APMI textual comparison | ${{ steps.inventory.outputs.text1 }}"
         run: ':'
       - name: "Lua bootstrap packaged integrity | ${{ steps.inventory.outputs.lua_pin }}"
+        run: ':'
+      - name: "Application repackaging | ${{ steps.inventory.outputs.moved }}"
         run: ':'
       - name: Upload full file inventory
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
