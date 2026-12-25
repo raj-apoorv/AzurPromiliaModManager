@@ -1,0 +1,215 @@
+name: Compare Windows release ZIPs
+
+on:
+  push:
+    branches:
+      - audit/compare-windows-release-zips
+
+permissions: {}
+
+jobs:
+  compare:
+    if: github.repository == 'raj-apoorv/AzurPromiliaModManager' && github.event.before == '234d5c00fb8233a28c7cb1e6d39df81e6cb0ed38'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Fetch and verify public release ZIPs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/azur-zip-comparison"
+          cd "$RUNNER_TEMP/azur-zip-comparison"
+          curl --fail --location --silent --show-error --retry 2 --max-time 180 'https://github.com/ziHeng27-3/AzurPromiliaModManager/releases/download/v0.1.3/AzurModManager-0.1.3.zip' -o original.zip
+          curl --fail --location --silent --show-error --retry 2 --max-time 180 'https://github.com/raj-apoorv/AzurPromiliaModManager/releases/download/v0.1.3-security.1/AzurModManager-patched-Windows-x64.zip' -o patched.zip
+          printf '%s  %s\n' '02059e2d2fc1ea266ee5d3c71df97bf0707380fd5ca05b80ebd4ed22a85c32c5' original.zip 'dfdcf96b4bd5b69703996df3dfc496b810ba1cda7f9983e2003e17d5908014c9' patched.zip | sha256sum --check
+      - name: Compare without extracting or executing the builds
+        id: inventory
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import collections, hashlib, json, os, pathlib, re, struct, zipfile
+          
+          HERE = pathlib.Path(os.environ["RUNNER_TEMP"]) / "azur-zip-comparison"
+          
+          def sha(stream):
+              digest = hashlib.sha256()
+              for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                  digest.update(chunk)
+              return digest.hexdigest()
+          
+          def inventory(zip_path):
+              with zipfile.ZipFile(zip_path) as archive:
+                  members = [entry for entry in archive.infolist() if not entry.is_dir()]
+                  assert len(members) <= 25000 and sum(m.file_size for m in members) <= 2 * 1024**3
+                  names = [entry.filename.replace("\\", "/") for entry in members]
+                  roots = {name.partition("/")[0] for name in names}
+                  prefix = next(iter(roots)) + "/" if len(roots) == 1 and all("/" in n for n in names) else ""
+                  files = {}
+                  app = None
+                  for entry, raw_name in zip(members, names):
+                      name = raw_name[len(prefix):]
+                      assert name and not name.startswith("/") and ".." not in name.split("/")
+                      assert name.casefold() not in files
+                      with archive.open(entry) as payload:
+                          files[name.casefold()] = {"name": name, "bytes": entry.file_size, "sha256": sha(payload)}
+                      if name.casefold() == "resources/app.asar":
+                          assert entry.file_size <= 64 * 1024**2
+                          app = archive.read(entry)
+                  return files, asar(app)
+          
+          def asar(payload):
+              assert payload is not None and len(payload) > 16
+              header_size = struct.unpack_from("<I", payload, 4)[0]
+              text_size = struct.unpack_from("<I", payload, 12)[0]
+              assert text_size <= 16 * 1024**2 and 16 + text_size <= 8 + header_size <= len(payload)
+              header = json.loads(payload[16:16+text_size])
+              files, modules = {}, {}
+              package = {}
+              def walk(node, prefix):
+                  nonlocal package
+                  for key, value in node["files"].items():
+                      name = prefix + key
+                      if "files" in value:
+                          walk(value, name + "/")
+                          continue
+                      files[name] = {"unpacked": bool(value.get("unpacked")), "size": value.get("size"), "link": value.get("link")}
+                      if not (name == "package.json" or name.endswith("/package.json")) or value.get("unpacked") or "offset" not in value:
+                          continue
+                      off = 8 + header_size + int(value["offset"])
+                      size = value["size"]
+                      assert size <= 2 * 1024**2 and 0 <= off <= off + size <= len(payload)
+                      item = json.loads(payload[off:off + size])
+                      if name == "package.json":
+                          package = item
+                      if name.startswith("node_modules/") and isinstance(item.get("name"), str):
+                          modules[name] = [item.get("name"), item.get("version")]
+              walk(header, "")
+              return {"files": files, "package": package, "modules": modules}
+          
+          original, old_app = inventory(HERE / "original.zip")
+          patched, new_app = inventory(HERE / "patched.zip")
+          old_only, new_only = sorted(original.keys() - patched.keys()), sorted(patched.keys() - original.keys())
+          common = sorted(original.keys() & patched.keys())
+          same = [p for p in common if original[p]["sha256"] == patched[p]["sha256"]]
+          changed = [p for p in common if original[p]["sha256"] != patched[p]["sha256"]]
+          old_engine, new_engine = [{p for p in v if p.startswith("resources/bundle/engine/")} for v in (original, patched)]
+          old_app_only = sorted(old_app["files"].keys() - new_app["files"].keys())
+          new_app_only = sorted(new_app["files"].keys() - old_app["files"].keys())
+          
+          def listing(items, limit=185):
+              paths = [re.sub(r"[^A-Za-z0-9._@+/() -]", "?", p) for p in items]
+              if not paths:
+                  return "none"
+              text = ""
+              for i, p in enumerate(paths):
+                  proposed = (text + ", " if text else "") + p
+                  if len(proposed) > limit:
+                      return (text or p[:limit]) + f" (+{len(paths) - i} more)"
+                  text = proposed
+              return text
+          
+          def deps(meta, files):
+              candidates = list(meta["modules"].values())
+              declared = {**meta["package"].get("devDependencies", {}), **meta["package"].get("dependencies", {})}
+              versions = [f"{k}@{declared[k]}" for k in ("electron", "koffi", "electron-builder") if k in declared]
+              if (cfg := meta["package"].get("build", {}).get("electronVersion")):
+                  versions.append("Electron runtime " + str(cfg))
+              versions += [f"{n}@{version}" for n,version in candidates if n == "koffi" or n.startswith("@koromix/")]
+              native = sorted(p for p in files if p.endswith(".node"))
+              return listing(list(dict.fromkeys(versions)), 150) + f"; native addons={len(native)}"
+          
+          def compact_native(files):
+              n = [p.split("node_modules/")[-1] for p in files if p.endswith(".node")]
+              return f"{len(n)}: " + listing(sorted(n), 155)
+          
+          def out(key, value):
+              value = "".join(c if c.isprintable() else " " for c in value)[:230]
+              with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                  f.write(f"{key}={value}\n")
+          
+          out("counts", f"Original {len(original)}; patched {len(patched)}; identical {len(same)}; changed at same path {len(changed)}; original-only {len(old_only)}; patched-only {len(new_only)}")
+          out("oldonly", listing(old_only))
+          out("newonly", listing(new_only))
+          out("engine", f"Original {len(old_engine)}; patched {len(new_engine)}; original-only {listing(sorted(old_engine - new_engine),65)}; patched-only {listing(sorted(new_engine - old_engine),65)}")
+          for i, suffix in enumerate(["d3d11.dll","3dmloader.dll","azurlua/azurluabootstrap.dll","azurlua/azurluahost.dll","azurlua/runtime/bootstrap.lua","d3dx.ini","apmi/main.ini"]):
+              path = "resources/bundle/engine/" + suffix
+              state = "identical" if path in same else "changed" if path in changed else (
+                  "original only" if path in old_only else "patched only" if path in new_only else "missing from both")
+              out(f"engine{i}", f"{suffix}: {state}")
+          out("olddeps", deps(old_app, original))
+          out("newdeps", deps(new_app, patched))
+          out("oldnative", compact_native(original))
+          out("newnative", compact_native(patched))
+          out("asarold", f"{len(old_app_only)}: " + listing(old_app_only, 165))
+          out("asarnew", f"{len(new_app_only)}: " + listing(new_app_only, 165))
+          out("doccheck", listing([p for p in ["azurmodmanager.exe","resources/app.asar","license.txt","third-party-notices.md","3dmigoto-license/copying.txt","3dmigoto-license/license.gpl.txt"] if p not in patched]))
+          out("outerdll", "Original only " + listing([p for p in old_only if p.endswith(".dll")], 85) + "; patched only " + listing([p for p in new_only if p.endswith(".dll")],85))
+          out("oldother", listing([p for p in old_only if not p.startswith(("locales/","resources/app.asar.unpacked/node_modules/"))],185))
+          out("newother", listing([p for p in new_only if not p.startswith(("locales/","resources/app.asar.unpacked/node_modules/"))],185))
+          
+          report = {"outer_counts": {"original": len(original), "patched": len(patched), "same_sha256": len(same), "changed": len(changed)},
+              "original_only": [original[p] for p in old_only], "patched_only": [patched[p] for p in new_only],
+              "changed": {p: {"original": original[p], "patched": patched[p]} for p in changed},
+              "asar_original_only": old_app_only, "asar_patched_only": new_app_only,
+              "original_modules_inside_asar": old_app["modules"], "patched_modules_inside_asar": new_app["modules"],
+              "original_package_json": old_app["package"], "patched_package_json": new_app["package"],
+              "original_zip_inventory": original, "patched_zip_inventory": patched}
+          (HERE / "release-inventory.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:
+              f.write(f"# Release ZIP inventory\n\nOriginal: {len(original)} files. Patched: {len(patched)} files. "
+                  f"{len(same)} identical SHA-256, {len(changed)} changed at shared paths.\n\n")
+              for label, paths in (("Original only", old_only), ("Patched only", new_only), ("App archive only in original", old_app_only), ("App archive only in patch", new_app_only)):
+                  f.write(f"## {label} ({len(paths)})\n\n")
+                  for p in paths:
+                      f.write("- " + json.dumps(p, ensure_ascii=False).replace("<","\\u003c").replace(">","\\u003e") + "\n")
+                  f.write("\n")
+          PY
+      - name: "ZIP inventory | ${{ steps.inventory.outputs.counts }}"
+        run: ':'
+      - name: "Original packaging only | ${{ steps.inventory.outputs.oldonly }}"
+        run: ':'
+      - name: "Patched packaging only | ${{ steps.inventory.outputs.newonly }}"
+        run: ':'
+      - name: "Engine directories | ${{ steps.inventory.outputs.engine }}"
+        run: ':'
+      - name: "Engine file | ${{ steps.inventory.outputs.engine0 }}"
+        run: ':'
+      - name: "Engine file | ${{ steps.inventory.outputs.engine1 }}"
+        run: ':'
+      - name: "Engine file | ${{ steps.inventory.outputs.engine2 }}"
+        run: ':'
+      - name: "Engine file | ${{ steps.inventory.outputs.engine3 }}"
+        run: ':'
+      - name: "Engine file | ${{ steps.inventory.outputs.engine4 }}"
+        run: ':'
+      - name: "Engine file | ${{ steps.inventory.outputs.engine5 }}"
+        run: ':'
+      - name: "Engine file | ${{ steps.inventory.outputs.engine6 }}"
+        run: ':'
+      - name: "Original dependencies | ${{ steps.inventory.outputs.olddeps }}"
+        run: ':'
+      - name: "Patched dependencies | ${{ steps.inventory.outputs.newdeps }}"
+        run: ':'
+      - name: "Original native addons | ${{ steps.inventory.outputs.oldnative }}"
+        run: ':'
+      - name: "Patched native addons | ${{ steps.inventory.outputs.newnative }}"
+        run: ':'
+      - name: "Original app.asar only | ${{ steps.inventory.outputs.asarold }}"
+        run: ':'
+      - name: "Patched app.asar only | ${{ steps.inventory.outputs.asarnew }}"
+        run: ':'
+      - name: "Core files absent in patch | ${{ steps.inventory.outputs.doccheck }}"
+        run: ':'
+      - name: "Outer DLLs | ${{ steps.inventory.outputs.outerdll }}"
+        run: ':'
+      - name: "Original-only outside locales and addons | ${{ steps.inventory.outputs.oldother }}"
+        run: ':'
+      - name: "Patched-only outside locales and addons | ${{ steps.inventory.outputs.newother }}"
+        run: ':'
+      - name: Upload full file inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: AzurModManager-release-file-comparison
+          path: ${{ runner.temp }}/azur-zip-comparison/release-inventory.json
+          if-no-files-found: error
+          retention-days: 14
