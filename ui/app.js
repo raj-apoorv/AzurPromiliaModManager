@@ -1155,7 +1155,7 @@ async function doLaunch(mode) {
     if (failedExtras.length) {
       toast(t('游戏已启动，但附加模块加载失败：{0}', failedExtras.map(module => module.file).join(', ')), 'err');
     } else {
-      toast(t('游戏已启动并加载 Mod 加载器（PID {0}）', r.pid), 'ok');
+      toast(t('游戏进程正在运行（PID {0}）', r.pid), 'ok');
     }
   } catch (e) {
     toast(e.message, 'err');

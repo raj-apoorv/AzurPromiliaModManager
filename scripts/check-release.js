@@ -82,6 +82,8 @@ if (fs.existsSync(asarPath)) {
     const catalog = english?.size > 0 && Number.isFinite(localeBase)
       ? JSON.parse(buf.toString('utf8', localeBase, localeBase + english.size)) : {};
     ok(catalog['界面语言 / Language'] === 'Language', '已打包英文界面');
+    const notice = header.files?.ui?.files?.['loader-notice.html'];
+    ok(Number.isInteger(notice?.size) && notice.size > 0, '已打包游戏加载通知');
     let pk = null;
     for (const [k, v] of Object.entries(header.files || {})) {
       if (k === 'package.json' && !v.files) pk = v;

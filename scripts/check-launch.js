@@ -63,6 +63,10 @@ async function checkLaunch() {
       return observedModules;
     },
     foregroundPid: () => foreground,
+    foregroundWindow: () => ({
+      pid: foreground,
+      bounds: { x: 100, y: 200, width: 900, height: 600 },
+    }),
     listWindows: () => [],
     sendKeyInput: vk => { sentKeys.push(vk); return true; },
     isElevated: () => false,
@@ -156,6 +160,53 @@ async function checkLaunch() {
     foreground = 5555;
     assert.equal((await reloadMods(reload)).ok, false);
     assert.deepEqual(sentKeys, [0x79]);
+
+    const { watchLoader } = require('../lib/loader-notice');
+    const noticeEvents = [];
+    class NoticeWindow {
+      constructor(options) {
+        assert.equal(options.focusable, false);
+        assert.equal(options.skipTaskbar, true);
+        assert.equal(options.webPreferences.sandbox, true);
+        this.webContents = { setWindowOpenHandler() {}, on() {} };
+      }
+      setIgnoreMouseEvents(value) { assert.equal(value, true); }
+      async loadFile(file, options) {
+        assert.equal(path.basename(file), 'loader-notice.html');
+        assert.equal(options.hash, 'en');
+      }
+      isVisible() { return false; }
+      isDestroyed() { return false; }
+      setBounds(bounds) {
+        assert.deepEqual(bounds, { x: 750, y: 214, width: 236, height: 48 });
+      }
+      showInactive() {
+        noticeEvents.push('shown');
+        foreground = 5555;
+      }
+      destroy() { noticeEvents.push('closed'); }
+    }
+    const display = {
+      BrowserWindow: NoticeWindow,
+      screen: {
+        screenToDipRect: (_window, rect) => rect,
+        getDisplayMatching: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }),
+      },
+    };
+    const notice = {
+      exe, engineDir: temp, lang: 'en',
+      onLoaded: pid => noticeEvents.push(pid),
+    };
+    foreground = 4444;
+    observedModules = [];
+    const unverified = new AbortController();
+    setTimeout(() => unverified.abort(), 10);
+    await assert.rejects(watchLoader({ ...notice, signal: unverified.signal }, display), /aborted/);
+    assert.deepEqual(noticeEvents, []);
+
+    observedModules = [dll];
+    await watchLoader({ ...notice, signal: new AbortController().signal }, display);
+    assert.deepEqual(noticeEvents, [4444, 'shown', 'closed']);
   } finally {
     if (originalWin32) require.cache[win32Path] = originalWin32;
     else delete require.cache[win32Path];
@@ -166,7 +217,7 @@ async function checkLaunch() {
 async function main() {
   if (process.platform === 'win32') await checkWindowsProcess();
   await checkLaunch();
-  console.log('JP launch diagnostics and verified mod reload passed.');
+  console.log('JP launch diagnostics, verified mod reload, and the loader notice passed.');
 }
 
 main().catch(error => {

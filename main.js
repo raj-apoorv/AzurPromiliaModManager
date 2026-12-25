@@ -12,11 +12,30 @@ const { t } = i18n;
 
 let win = null;
 let lastModLaunch = null;
+let loaderNotice = null;
 const uiFile = path.join(__dirname, 'ui', 'index.html');
 const uiUrl = pathToFileURL(uiFile).href;
 
+function stopLoaderNotice() {
+  loaderNotice?.abort();
+  loaderNotice = null;
+}
+
 function rememberModLaunch(exe, result) {
   lastModLaunch = { exe, pid: result.alive ? result.pid : result.otherGamePid };
+  stopLoaderNotice();
+  loaderNotice = new AbortController();
+  const { signal } = loaderNotice;
+  const { watchLoader } = require('./lib/loader-notice');
+  watchLoader({
+    exe,
+    engineDir: core.engineDir(),
+    lang: i18n.getLang(),
+    signal,
+    onLoaded: pid => win?.webContents.send('deploy:log', t('已在游戏进程 PID {0} 中确认 Mod 加载器。', pid)),
+  }).catch(error => {
+    if (!signal.aborted) console.warn('Loader notice failed:', error.message);
+  });
 }
 
 function ownFrame(event) {
@@ -139,7 +158,10 @@ function createWindow() {
   win.on('resize', persistBounds);
   win.on('move', persistBounds);
 
-  win.on('closed', () => { win = null; });
+  win.on('closed', () => {
+    win = null;
+    stopLoaderNotice();
+  });
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -211,6 +233,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('will-quit', () => {
+  stopLoaderNotice();
   const { globalShortcut } = require('electron');
   globalShortcut.unregisterAll();
 });
@@ -254,6 +277,7 @@ handle('game:pick', async () => {
   });
   if (r.canceled || !r.filePaths.length) return null;
   const game = await identifyGame(r.filePaths[0]);
+  stopLoaderNotice();
   await core.updateState(st => { st.game = game; });
   return path.dirname(game.exe);
 });
@@ -581,6 +605,7 @@ handle('game:launchCheck', async (_event, { useAzurLua }) => {
 });
 
 handle('game:launch', async () => mutate(async () => {
+  stopLoaderNotice();
   const pid = await core.launchGame(await selectedGame());
   await core.updateState(state => { state.lastLaunch = new Date().toISOString(); });
   return { pid };
