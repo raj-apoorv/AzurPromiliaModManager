@@ -1,0 +1,60 @@
+name: Publish patched Windows prerelease v0.1.3-security.5
+
+on:
+  push:
+    branches:
+      - automation/publish-windows-v0.1.3-security.5
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'raj-apoorv/AzurPromiliaModManager' && github.event.before == '25296e5378d633b2c20f99937b6372af69cc4235'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: write
+    env:
+      RELEASE_REPO: raj-apoorv/AzurPromiliaModManager
+      RELEASE_TAG: v0.1.3-security.5
+      BUILD_COMMIT: 25296e5378d633b2c20f99937b6372af69cc4235
+      ARTIFACT_ID: '17865121562'
+      EXPECTED_SHA256: 8446e8cc878ef04a78fcbfd5c33f970a9861785f7fe65c08c53c0e80c437f011
+      ASSET_NAME: AzurModManager-patched-Windows-x64.zip
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - name: Download and verify the Windows build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/windows-prerelease"
+          mkdir "$dir"
+          cd "$dir"
+          gh api --method GET "repos/$RELEASE_REPO/actions/artifacts/$ARTIFACT_ID/zip" > "$ASSET_NAME"
+          printf '%s  %s\n' "$EXPECTED_SHA256" "$ASSET_NAME" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish the verified ZIP and checksum
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/windows-prerelease"
+          sha256sum --check SHA256SUMS.txt
+          cat > release-notes.md <<'RELEASE_NOTES'
+          Patched AzurPromiliaModManager for Windows x64.
+
+          - A brief, click-through **Mod loader loaded** notice appears in the top-right of the game window when Windows confirms the bundled loader in the foreground game process. The launch log records the confirmed PID. Use windowed or borderless mode for the notice.
+          - **Reload Mods** accepts a matching replacement game process when it has the bundled loader. If Windows cannot verify the loader or the process has no bundled loader, the manager reports that state.
+
+          [Windows build 51828645116](https://github.com/raj-apoorv/AzurPromiliaModManager/actions/runs/51828645116) passed the native process checks, regression tests for reload and the notice, and package verification at commit `25296e5378d6`. Live JP mod loading remains unverified. The executable is unsigned.
+
+          SHA-256: 8446e8cc878ef04a78fcbfd5c33f970a9861785f7fe65c08c53c0e80c437f011
+          RELEASE_NOTES
+          gh release create "$RELEASE_TAG" "$ASSET_NAME" SHA256SUMS.txt \
+            --repo "$RELEASE_REPO" --target "$BUILD_COMMIT" \
+            --title "Patched Windows x64 ($RELEASE_TAG)" --notes-file release-notes.md \
+            --prerelease --latest=false
