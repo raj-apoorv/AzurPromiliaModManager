@@ -1,0 +1,27 @@
+name: Verify protected companion paths
+on:
+  push:
+    branches: [audit/protected-companion-acls]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check the protected Windows directory and reject ordinary writable files
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $install = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          Import-Module (Join-Path $install 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $install -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          $exe = Join-Path $env:RUNNER_TEMP 'azur-check-protected.exe'
+          $object = Join-Path $env:RUNNER_TEMP 'azur-check-protected.obj'
+          & cl.exe /nologo /std:c++17 /utf-8 /EHsc /MT /DUNICODE /D_UNICODE "/Fe$exe" "/Fo$object" native\verify-companion-acl.cpp /link bcrypt.lib shell32.lib ole32.lib advapi32.lib user32.lib uuid.lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
