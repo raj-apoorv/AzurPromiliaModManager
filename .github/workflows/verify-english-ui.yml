@@ -1,0 +1,19 @@
+name: Verify English UI
+on:
+  push:
+    branches: [audit/verify-english-ui]
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24'
+      - name: Switch the real renderer between English and Simplified Chinese
+        run: node ./verify-english-ui.cjs
