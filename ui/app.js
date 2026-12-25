@@ -1101,31 +1101,34 @@ async function doLaunch(mode) {
 
   switchToDeployView();
 
+  const protectedLaunch = mode === 'protected';
   const useLua = mode === 'direct-lua' ||
-    (mode === 'default' && savedSettings.defaultUseAzurLua === true);
+    ((mode === 'default' || protectedLaunch) && savedSettings.defaultUseAzurLua === true);
 
-  // ── 先做分步诊断，失败就停在这里，把问题指清楚 ──
-  appendLog(t('── 启动检查{0} ──', useLua ? t('（含 AzurLua）') : ''));
-  let chk;
-  try {
-    chk = await api.launchCheck({ gameDir: state.gameDir, useAzurLua: useLua });
-  } catch (e) {
-    toast(t('检查失败：') + e.message, 'err');
-    return;
-  }
+  if (!protectedLaunch) {
+    // ── 先做分步诊断，失败就停在这里，把问题指清楚 ──
+    appendLog(t('── 启动检查{0} ──', useLua ? t('（含 AzurLua）') : ''));
+    let chk;
+    try {
+      chk = await api.launchCheck({ gameDir: state.gameDir, useAzurLua: useLua });
+    } catch (e) {
+      toast(t('检查失败：') + e.message, 'err');
+      return;
+    }
 
-  for (const s of chk.steps) {
-    const mark = s.status === 'ok' ? '✓' : s.status === 'warn' ? '!' : s.status === 'skip' ? '-' : '✗';
-    appendLog(`${mark} ${s.name}${s.detail ? '  ' + s.detail : ''}`);
-  }
+    for (const s of chk.steps) {
+      const mark = s.status === 'ok' ? '✓' : s.status === 'warn' ? '!' : s.status === 'skip' ? '-' : '✗';
+      appendLog(`${mark} ${s.name}${s.detail ? '  ' + s.detail : ''}`);
+    }
 
-  if (!chk.canStart) {
-    const f = chk.firstFail;
-    appendLog('');
-    appendLog(t('卡在：{0}', f.name));
-    if (f.fix) appendLog(t('做法：{0}', f.fix));
-    toast(t('{0}：{1}', f.name, f.detail), 'err');
-    return;
+    if (!chk.canStart) {
+      const f = chk.firstFail;
+      appendLog('');
+      appendLog(t('卡在：{0}', f.name));
+      if (f.fix) appendLog(t('做法：{0}', f.fix));
+      toast(t('{0}：{1}', f.name, f.detail), 'err');
+      return;
+    }
   }
 
   // ── 真正启动 ──
@@ -1140,7 +1143,7 @@ async function doLaunch(mode) {
   btn.innerHTML = '<span class="spin"></span> ' + t('启动中…');
 
   try {
-    const r = await api.launchInjected({ gameDir: state.gameDir, useAzurLua: useLua });
+    const r = await api.launchInjected({ useAzurLua: useLua, protectedLaunch });
     if (!r.ok) {
       if (r.detail) appendLog(r.detail);
       const msg = r.blockers && r.blockers.length

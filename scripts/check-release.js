@@ -82,6 +82,16 @@ if (fs.existsSync(asarPath)) {
     const catalog = english?.size > 0 && Number.isFinite(localeBase)
       ? JSON.parse(buf.toString('utf8', localeBase, localeBase + english.size)) : {};
     ok(catalog['界面语言 / Language'] === 'Language', '已打包英文界面');
+    const manifestPath = path.join(__dirname, '..', 'lib', 'protected-companion.json');
+    if (fs.existsSync(manifestPath)) {
+      const entry = header.files?.lib?.files?.['protected-companion.json'];
+      const offset = base + Number(entry?.offset);
+      const packed = entry?.size > 0 && Number.isFinite(offset)
+        ? JSON.parse(buf.toString('utf8', offset, offset + entry.size)) : {};
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      ok(/^[a-f0-9]{64}$/.test(manifest.sha256) && manifest.sha256 === packed.sha256,
+        '已打包管理员助手校验信息');
+    }
     const notice = header.files?.ui?.files?.['loader-notice.html'];
     ok(Number.isInteger(notice?.size) && notice.size > 0, '已打包游戏加载通知');
     let pk = null;

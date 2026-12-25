@@ -22,14 +22,15 @@ function stopLoaderNotice() {
 }
 
 function rememberModLaunch(exe, result) {
-  lastModLaunch = { exe, pid: result.alive ? result.pid : result.otherGamePid };
+  const engineDir = result.engineDir || core.engineDir();
+  lastModLaunch = { exe, engineDir, pid: result.alive ? result.pid : result.otherGamePid };
   stopLoaderNotice();
   loaderNotice = new AbortController();
   const { signal } = loaderNotice;
   const { watchLoader } = require('./lib/loader-notice');
   watchLoader({
     exe,
-    engineDir: core.engineDir(),
+    engineDir,
     lang: i18n.getLang(),
     signal,
     onLoaded: pid => win?.webContents.send('deploy:log', t('已在游戏进程 PID {0} 中确认 Mod 加载器。', pid)),
@@ -529,7 +530,7 @@ handle('mods:reload', async () => mutate(async () => {
   const exe = await verifyGame(await selectedGame());
   const { reloadMods } = require('./lib/reload');
   const game = lastModLaunch && samePath(exe, lastModLaunch.exe) ? lastModLaunch : null;
-  return reloadMods({ game, engineDir: core.engineDir() });
+  return reloadMods({ game, engineDir: game?.engineDir || core.engineDir() });
 }));
 
 // ─────────────────────────────────────────────────────────────
@@ -611,9 +612,9 @@ handle('game:launch', async () => mutate(async () => {
   return { pid };
 }));
 
-handle('game:launchInjected', async (event, { useAzurLua }) => mutate(async () => {
+handle('game:launchInjected', async (event, { useAzurLua, protectedLaunch }) => mutate(async () => {
   const send = msg => event.sender.send('deploy:log', msg);
-  if (useAzurLua === true) {
+  if (useAzurLua === true && protectedLaunch !== true) {
     const result = await dialog.showMessageBox(win, {
       type: 'warning',
       title: 'AzurLua',
@@ -626,8 +627,10 @@ handle('game:launchInjected', async (event, { useAzurLua }) => mutate(async () =
   }
   try {
     const selection = await selectedGame();
-    const r = await core.launchGameInjected(selection, { useAzurLua: useAzurLua === true, onProgress: send });
-    rememberModLaunch(selection.exe, r);
+    const launch = protectedLaunch === true
+      ? require('./lib/protected-launch').launchProtected : core.launchGameInjected;
+    const r = await launch(selection, { useAzurLua: useAzurLua === true, onProgress: send });
+    if (r.pid) rememberModLaunch(selection.exe, r);
     await core.updateState(state => { state.lastLaunch = new Date().toISOString(); });
     return r;
   } catch (error) {

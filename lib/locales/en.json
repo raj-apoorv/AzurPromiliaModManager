@@ -544,5 +544,17 @@
   "无法确认 PID {0} 是本次启动的游戏子进程。": "PID {0} could not be verified as a child of this launch.",
   "游戏子进程 PID {0} 已退出。": "Game child PID {0} has exited.",
   "游戏已在子进程 PID {0} 中继续运行，正在校验加载器。": "The game continued under child PID {0}. Checking the loader.",
-  "PID {0} 不属于本次启动的游戏子进程。": "PID {0} is outside this launch’s verified game processes."
+  "PID {0} 不属于本次启动的游戏子进程。": "PID {0} is outside this launch’s verified game processes.",
+  "无法定位 Windows Program Files。": "Could not locate the Windows Program Files directory.",
+  "无法锁定管理员启动助手（Win32 {0}）。": "Could not secure the administrator helper file (Win32 {0}).",
+  "日服保护模式（管理员）": "JP administrator launch",
+  "使用 Program Files 中的启动助手和可信 Mod。Windows 会请求确认。": "Uses the protected companion and trusted mods in Program Files. Windows will ask for approval.",
+  "管理员启动助手仅支持 AzurPromiliaJP.exe。": "The administrator helper supports AzurPromiliaJP.exe.",
+  "请先将启动助手和配套文件放入 Program Files 中的 AzurModCompanion 文件夹。": "Place the verified companion bundle in Program Files\\AzurModCompanion first.",
+  "此版本缺少管理员启动助手校验信息。": "This build is missing the administrator companion verification information.",
+  "管理员启动助手与此版本不匹配。": "The administrator companion does not match this build.",
+  "正在等待 Windows 确认管理员启动…": "Waiting for Windows administrator launch approval…",
+  "请将管理员启动助手放在受保护的 Program Files 文件夹中。": "The administrator companion must be in its protected Program Files directory.",
+  "管理员启动未完成，请查看启动助手的提示。": "Administrator launch could not finish. See the companion’s message.",
+  "管理员启动助手已恢复游戏进程 PID {0}。": "The administrator helper resumed game PID {0}."
 }

@@ -33,6 +33,7 @@
       "node_modules/@koromix/koffi-win32-x64/**/*",
       "package.json",
       "README.md",
+      "PROTECTED-JP-LAUNCH.md",
       "THIRD-PARTY-NOTICES.md",
       "LICENSE"
     ],

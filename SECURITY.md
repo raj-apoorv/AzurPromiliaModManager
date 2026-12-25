@@ -1,15 +1,19 @@
 # Building and reviewing the hardening branch
 
-This branch changes the source from the original v0.1.3 snapshots. It does not retroactively change the ZIP offered by upstream. The Windows build workflow uses Electron 45.8.2 from the official Electron release. The publish-oriented portable build requires code signing. The branch does not publish a release.
+This branch changes the source from the original v0.1.3 snapshots. It does not retroactively change the ZIP offered by upstream. The Windows build workflow uses Electron 45.8.2 from the official Electron release. The publish-oriented portable build requires code signing. The build workflow uploads build artifacts.
 
 ## Changes that affect use
 
-- Run as a normal Windows user. The manager no longer requests UAC or starts an elevated script. Direct injection is only available if the selected game can run and be opened with the manager's permissions. Use the official launcher separately if the game requires elevation or rejects a modded launch.
+- Run as a normal Windows user. The standard launch runs without UAC or an elevated script. Direct injection is only available if the selected game can run and be opened with the manager's permissions. Use the official launcher separately if the game requires elevation or rejects a modded launch.
 - Select the official game EXE again after installing this branch or updating the game. The manager stores the SHA-256 of the exact selected executable. This detects changes after selection and does not by itself verify its publisher.
 - The manager uses the bundled DLLs and checks their SHA-256 before injection. Old custom DLL paths, auto-clean, launcher mode, and custom launch arguments are ignored. Imported global settings are restricted to theme and window preferences.
 - ZIP and folder imports start disabled. RAR and 7z are not accepted by the manager. Inspect those archives separately before using the folder import. A ZIP is limited to 10,000 entries, a 2 GiB total extraction, and at most 1 GiB per file. Links, executable files in mods, and paths that collide on Windows are rejected.
 - Enabling a mod requires a confirmation. Lua scripts are code running in the game process and should only be enabled from trusted sources. Restart the game after changing active mods. Manual reload sends a normal reload key only when the verified game is in the foreground.
 - Cleanup displays the exact files eligible for the Recycle Bin. It does not recursively remove existing game Mods or APMI folders. Replaced mods are retained in mods/.backups.
+
+## Optional protected JP companion
+
+The optional JP companion handles Windows elevation outside the portable manager. It launches a protected JP installation and uses engine files provisioned under Program Files. See [Protected JP launch](PROTECTED-JP-LAUNCH.md) for setup, the separate mod deployment path, and the input and output restrictions.
 
 ## Before distributing a build
 

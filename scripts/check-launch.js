@@ -12,6 +12,21 @@ async function checkWindowsProcess() {
   assert.ok(modules?.some(file => path.relative(process.execPath, file) === ''),
     'The native module list contains the executable image of this Windows process');
   assert.equal(w32.listModules(0), null);
+  assert.ok(await fs.stat(w32.programFilesDir()));
+  const leaseFixture = await fs.mkdtemp(path.join(os.tmpdir(), 'azur-read-lease-'));
+  try {
+    const fixture = path.join(leaseFixture, 'fixture.exe');
+    await fs.writeFile(fixture, 'test');
+    const executableLease = w32.openExecutableReadLease(fixture);
+    try {
+      await assert.rejects(fs.writeFile(fixture, 'different'));
+    } finally {
+      w32.closeHandle(executableLease);
+    }
+    await fs.writeFile(fixture, 'different');
+  } finally {
+    await fs.rm(leaseFixture, { recursive: true, force: true });
+  }
   const { pid, hThread, hProcess } = w32.createProcess(
     process.execPath, '-e "process.exit(259)"', process.cwd(), { suspended: true },
   );
