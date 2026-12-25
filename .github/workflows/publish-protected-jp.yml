@@ -1,0 +1,61 @@
+name: Publish protected JP compatibility prerelease
+on:
+  push:
+    branches: [automation/publish-windows-v0.1.3-jp-admin.1]
+permissions: {}
+jobs:
+  publish:
+    if: github.repository == 'raj-apoorv/AzurPromiliaModManager' && github.event.before == '9524a3e150a2a9daad95505afab943f1c87e30d2'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    env:
+      RELEASE_REPO: raj-apoorv/AzurPromiliaModManager
+      RELEASE_TAG: v0.1.3-jp-admin.1
+      BUILD_COMMIT: 9524a3e150a2a9daad95505afab943f1c87e30d2
+      MANAGER_ID: '17867964164'
+      COMPANION_ID: '17868259382'
+      MANAGER_DIGEST: 55e860b93bbce5b9ef0aeaf583f7eb75634d09a43f8de9bff4bbc636046e0173
+      COMPANION_DIGEST: 291510a780d76ce47596bc25761a59915b324d951bcc17a97eb5adfccc014fbc
+      MANAGER_NAME: AzurModManager-JP-Portable-Windows-x64.zip
+      COMPANION_NAME: AzurModCompanion-Windows-x64.zip
+      GH_PROMPT_DISABLED: '1'
+    steps:
+      - name: Download and verify both ZIPs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/azur-jp-preview"
+          mkdir "$dir"
+          cd "$dir"
+          gh api --method GET "repos/$RELEASE_REPO/actions/artifacts/$MANAGER_ID/zip" > "$MANAGER_NAME"
+          gh api --method GET "repos/$RELEASE_REPO/actions/artifacts/$COMPANION_ID/zip" > "$COMPANION_NAME"
+          printf '%s  %s\n' "$MANAGER_DIGEST" "$MANAGER_NAME" "$COMPANION_DIGEST" "$COMPANION_NAME" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish the ZIPs and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/azur-jp-preview"
+          sha256sum --check SHA256SUMS.txt
+          cat > release-notes.md <<'RELEASE_NOTES'
+          JP administrator launch preview with a portable manager and a separate protected companion.
+
+          1. Download both ZIPs and compare them to SHA256SUMS.txt. Extract the manager wherever you normally keep portable programs.
+          2. Copy the companion ZIP contents into `C:\Program Files\AzurModCompanion`. Keep that directory administrator-owned and protected from ordinary apps.
+          3. Select the JP game executable in the portable app and choose **JP administrator launch**. The JP game files and the companion’s trusted mod files must be administrator-protected. See the [setup guide](https://github.com/raj-apoorv/AzurPromiliaModManager/blob/9524a3e150a2a9daad95505afab943f1c87e30d2/PROTECTED-JP-LAUNCH.md).
+
+          The native helper uses a fixed request passed at launch and reports its status via its process exit code. The Windows build verified the packaged helper, the malformed and writable-location rejection cases, and the normal launch regression tests. The files are unsigned. Live JP mod loading via UAC remains unverified.
+
+          [Windows build 51837196007](https://github.com/raj-apoorv/AzurPromiliaModManager/actions/runs/51837196007)
+          RELEASE_NOTES
+          gh release create "$RELEASE_TAG" "$MANAGER_NAME" "$COMPANION_NAME" SHA256SUMS.txt \
+            --repo "$RELEASE_REPO" --target "$BUILD_COMMIT" \
+            --title "JP administrator launch preview" --notes-file release-notes.md \
+            --prerelease --latest=false
