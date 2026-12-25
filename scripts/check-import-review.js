@@ -8,7 +8,7 @@ const { crc32, deflateRawSync } = require('node:zlib');
 const { reviewImport } = require('../lib/import-review');
 const { getLang, resolveLang, setLang, translateLaunchText } = require('../lib/i18n');
 
-function zipEntry(name, content) {
+function zipRecord(name, content, offset) {
   const fileName = Buffer.from(name);
   const data = Buffer.from(content);
   const compressed = deflateRawSync(data);
@@ -30,15 +30,30 @@ function zipEntry(name, content) {
   directory.writeUInt32LE(compressed.length, 20);
   directory.writeUInt32LE(data.length, 24);
   directory.writeUInt16LE(fileName.length, 28);
+  directory.writeUInt32LE(offset, 42);
 
+  return { local: Buffer.concat([local, fileName, compressed]), directory: Buffer.concat([directory, fileName]) };
+}
+
+function zipFiles(files) {
+  const records = [];
+  let offset = 0;
+  for (const [name, content] of files) {
+    const record = zipRecord(name, content, offset);
+    records.push(record);
+    offset += record.local.length;
+  }
+  const directory = Buffer.concat(records.map(record => record.directory));
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50);
-  end.writeUInt16LE(1, 8);
-  end.writeUInt16LE(1, 10);
-  end.writeUInt32LE(directory.length + fileName.length, 12);
-  end.writeUInt32LE(local.length + fileName.length + compressed.length, 16);
-  return Buffer.concat([local, fileName, compressed, directory, fileName, end]);
+  end.writeUInt16LE(records.length, 8);
+  end.writeUInt16LE(records.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...records.map(record => record.local), directory, end]);
 }
+
+const zipEntry = (name, content) => zipFiles([[name, content]]);
 
 async function check() {
   assert.equal(getLang(), 'en');
@@ -96,4 +111,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { zipEntry };
+module.exports = { zipEntry, zipFiles };

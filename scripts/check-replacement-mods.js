@@ -10,10 +10,75 @@ const { promisify } = require('node:util');
 const { inspectPackage } = require('../lib/replacement-package');
 const { ReplacementMods } = require('../lib/replacement-mods');
 const { withReplacementLock } = require('../lib/replacement-lock');
-const { zipEntry } = require('./check-import-review');
+const { zipEntry, zipFiles } = require('./check-import-review');
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const content = file => fs.readFile(file, 'utf8');
+
+async function checkAPManifest(book, temporary, game, gameA, gameB) {
+  const archive = path.join(temporary, 'apmod.zip');
+  const selection = { kind: 'zip', paths: [archive] };
+  const manifest = {
+    id: 'sample-apmod',
+    name: 'Sample AP mod',
+    resourceBuild: 'fixture-build',
+    files: [
+      {
+        path: 'data/a.pak',
+        sha256: digest('AP replacement A').toUpperCase(),
+        originalSha256: digest('original A').toUpperCase(),
+        equivalentOriginalSha256: [digest('repacked A').toUpperCase()],
+      },
+      {
+        path: 'data/b.pak',
+        sha256: digest('AP replacement B').toUpperCase(),
+        originalSha256: digest('original B').toUpperCase(),
+      },
+    ],
+    bundles: [{ file: 'irrelevant-internal-bundle.pak' }],
+  };
+  async function writePackage(dataA = 'AP replacement A', data = manifest) {
+    await fs.writeFile(archive, zipFiles([
+      ['sample/mod.json', JSON.stringify(data)],
+      ['sample/ModInstaller.txt', 'throw "This installer must stay unused"'],
+      ['sample/files/mod.json', '{}'],
+      ['sample/files/data/a.pak', dataA],
+      ['sample/files/data/b.pak', 'AP replacement B'],
+    ]));
+  }
+
+  await writePackage();
+  const mapped = await inspectPackage(selection);
+  assert.equal(mapped.manifest, true);
+  assert.equal(mapped.name, manifest.name);
+  assert.deepEqual(mapped.entries.map(row => [row.source, row.target]), [
+    ['sample/files/data/a.pak', 'data/a.pak'], ['sample/files/data/b.pak', 'data/b.pak'],
+  ]);
+  assert.equal(mapped.entries[0].replacementSha256, digest('AP replacement A'));
+  const id = await book.add(selection, { name: mapped.name, rows: mapped.entries });
+  const entry = (await book.list()).find(row => row.id === id);
+  assert.deepEqual(await fs.readdir(path.join(entry.dir, 'payload')), ['0', '1']);
+  assert.equal(await content(gameA), 'original A');
+  await fs.writeFile(gameA, 'AP replacement A');
+  await assert.rejects(book.install(id, game), /outside this library/);
+  await fs.writeFile(gameA, 'repacked A');
+  await book.install(id, game);
+  assert.equal(await content(gameA), 'AP replacement A');
+  assert.equal(await content(gameB), 'AP replacement B');
+  await book.uninstall(id);
+  assert.equal(await content(gameA), 'repacked A');
+  assert.equal(await content(gameB), 'original B');
+
+  await writePackage('damaged payload');
+  const count = (await book.list()).length;
+  await assert.rejects(book.add(selection, { name: mapped.name, rows: mapped.entries }), /failed verification/);
+  assert.equal((await book.list()).length, count);
+  assert.equal(await content(gameA), 'repacked A');
+  assert.equal(await content(gameB), 'original B');
+
+  await writePackage(undefined, { ...manifest, files: [{ ...manifest.files[0], path: '../outside.pak' }] });
+  await assert.rejects(inspectPackage(selection), /unsafe path/);
+}
 
 async function check() {
   const temporary = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'azur-replacement-'));
@@ -129,6 +194,8 @@ async function check() {
     assert.equal(await content(gameB), 'archive B');
     await book.uninstall(fromZip);
     assert.equal(await content(gameB), 'original B');
+
+    await checkAPManifest(book, temporary, game, gameA, gameB);
 
     await withReplacementLock(async () => {
       await assert.rejects(withReplacementLock(() => {}), /another mod manager/i);

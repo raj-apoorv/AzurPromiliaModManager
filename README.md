@@ -295,7 +295,9 @@ v0.1.0 已修复。仓库现在在 `exe 同级目录\mods\`。
 
 Use **Replacement Mods** for packages that supply entire files to copy over existing game files. Select the game executable, then open the tab and choose **Import Folder**, **Import ZIP**, or **Add Files**. Extract RAR and 7z packages first and select their extracted folder.
 
-Confirm each path relative to the game folder using the mod's instructions. The tab suggests matching paths when the package mirrors the game directory. For packages with a wrapper folder, select the folder that actually mirrors the game or enter the paths yourself. Leave a target blank to skip its file. Enter the original SHA-256 if the author supplies one, then choose **Save to Library**. Importing copies only the mapped replacement files into `replacement_mods` next to the app.
+Packages with a supported `mod.json` or `replacement-mod.json` go straight into the library. Open **Target files** on the mod's card to see the paths. For packages without a manifest, enter the paths using the mod's instructions. Importing copies only the mapped files into `replacement_mods` next to the app.
+
+AP mods use a `mod.json` manifest at the package root or inside a wrapper folder. Each entry in `files` uses `path` as both the game-relative destination and the path under the package's `files/` folder. The manager verifies the payload against `sha256` and accepts an original matching `originalSha256` or an author-listed `equivalentOriginalSha256`. It backs up the exact original it finds. Installer scripts and internal bundle metadata are unused.
 
 Close the game, official launcher, and any updater before choosing **Install** or **Uninstall**. Install backs up each original outside the game and verifies any supplied original hash. Uninstall restores the recorded originals and stops if a target has unexpected contents. Mods with overlapping targets must be installed separately. Keep the original backups and records under `replacement_mods` when moving or updating the portable app. If an operation is interrupted, the tab offers **Restore originals**.
 

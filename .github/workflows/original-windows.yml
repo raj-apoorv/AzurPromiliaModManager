@@ -15,7 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          fetch-depth: 3
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
@@ -80,7 +80,7 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'push' && github.event.before == 'e8f2fdffcc6514be9a889ec613751fce8582c69a'
+    if: github.event_name == 'push' && github.event.before == '34e4c87fac1a60bb01d4664a472a73c2222fbd99'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -95,8 +95,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release_tag='v0.1.3-en.2'
-          zip='AzurModManager-v0.1.3-en.2-Windows-x64.zip'
+          release_tag='v0.1.3-en.3'
+          zip='AzurModManager-v0.1.3-en.3-Windows-x64.zip'
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
           [[ "$EXPECTED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$zip"
@@ -112,12 +112,12 @@ jobs:
 
           English is the default. Simplified Chinese remains available in Settings. Importing a mod shows a brief advisory review of folders and ZIPs. You can continue or cancel, including for archives the checker cannot preview.
 
-          The Replacement Mods tab manages mods that supply complete replacement files for existing game paths. Import a folder, ZIP, or loose files, confirm the mappings, then install or uninstall from the library. Originals and recovery records are kept under replacement_mods beside the app. Retain that directory when updating.
+          The Replacement Mods tab reads supported mod.json and replacement-mod.json manifests automatically when importing a ZIP or folder. It verifies declared payload and original hashes. It uses the manifest's whole-file mappings and does not execute any bundled installer. Originals and recovery records stay under replacement_mods beside the app. Retain that directory when updating.
 
           The original JP launch and UAC helper are included. The original administrator-helper security finding still applies. Windows CI verified the package, the original launch files, and replacement installs and restores against sample files. Live JP launch was not tested for this build.
           EOF
 
           gh release create "$release_tag" "$zip" "$zip.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'Azur Mod Manager v0.1.3-en.2 – Replacement Mods' \
+            --title 'Azur Mod Manager v0.1.3-en.3 – Automatic mod manifests' \
             --notes-file release-notes.md --prerelease --latest=false

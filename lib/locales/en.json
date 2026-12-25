@@ -664,5 +664,13 @@
   "按 Mod 说明填写游戏相对路径。留空的文件不会导入。": "Use the mod instructions to enter each path relative to the game folder. Leave a path blank to skip that file.",
   "显示更多文件": "Show more files",
   "保存到仓库": "Save to Library",
-  "替换仓库的磁盘空间不足。": "There is not enough disk space in the replacement library."
+  "替换仓库的磁盘空间不足。": "There is not enough disk space in the replacement library.",
+  "替换文件的 SHA-256 必须是 64 位十六进制字符。": "The replacement SHA-256 must be 64 hexadecimal characters.",
+  "无法读取替换清单：{0}": "Could not read the replacement manifest: {0}",
+  "此清单需要管理新目录。此功能仅用于替换现有游戏文件。": "This manifest needs to manage new directories. This tab replaces existing game files.",
+  "替换清单缺少文件的 SHA-256：{0}": "The replacement manifest is missing the payload SHA-256 for {0}.",
+  "替换清单缺少原文件的 SHA-256：{0}": "The replacement manifest is missing the original SHA-256 for {0}.",
+  "检测到外部安装的替换文件。请先恢复原文件：{0}": "This file already contains the replacement from outside this library. Restore the original first: {0}",
+  "清单指定替换可执行文件或启动脚本。": "The manifest would replace an executable or launcher script.",
+  "已按清单导入 {0} 个替换文件。": "Imported {0} replacement files from the manifest."
 }

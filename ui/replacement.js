@@ -114,7 +114,7 @@
     input.spellcheck = false;
     input.addEventListener('input', () => change(input.value));
     label.append(input);
-    return { label, input };
+    return label;
   }
 
   function renderMapping() {
@@ -131,11 +131,7 @@
       const hash = mappingInput(t('原文件 SHA-256（可选）'), row.originalSha256, value => {
         row.originalSha256 = value;
       }, 64);
-      if (row.lockedHash) {
-        target.input.readOnly = true;
-        hash.input.readOnly = true;
-      }
-      item.append(node('strong', row.source), target.label, hash.label);
+      item.append(node('strong', row.source), target, hash);
       mapping.append(item);
     }
     if (!rows.length) mapping.append(node('p', t('未找到匹配的文件。'), 'muted'));
@@ -149,8 +145,14 @@
     el(id).addEventListener('click', () => operation(async () => {
       const packageDraft = result(await api.pick(kind));
       if (!packageDraft) return;
+      if (packageDraft.imported) {
+        draft = undefined;
+        el('replacementDraft').hidden = true;
+        await refresh();
+        status(t('已按清单导入 {0} 个替换文件。', packageDraft.count));
+        return;
+      }
       draft = { ...packageDraft, visible: pageSize };
-      for (const row of draft.entries) row.lockedHash = Boolean(row.originalSha256);
       el('replacementName').value = draft.name.slice(0, 120);
       el('replacementFilter').value = '';
       el('replacementDraft').hidden = false;
