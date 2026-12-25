@@ -298,3 +298,12 @@ Windows 10 1809 及以上版本系统自带该 DLL。3DMigoto 在需要时从系
 ---
 
 如有许可相关问题，请在项目仓库提 issue。
+
+---
+
+## ZIP 导入组件
+
+- yauzl 3.4.0 (MIT): https://github.com/thejoshwolfe/yauzl
+- pend 1.2.0 (MIT): https://github.com/andrewrk/node-pend
+
+许可证位于 `lib/vendor/yauzl/LICENSE` 和 `lib/vendor/pend/LICENSE`。yauzl 附带的 CRC32 实现的许可证位于 `lib/vendor/yauzl/LICENSE.buffer-crc32`。

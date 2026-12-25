@@ -2,7 +2,9 @@
 
 《蓝色星原：旅谣》(Azur Promilia) 的 Mod 管理器。
 
-把 Mod 拖进来就能用，不用管它是什么格式、套了几层文件夹（7z自己解压去）。
+将 Mod 文件夹或 ZIP 拖入窗口，再启用可信的 Mod。
+
+此分支包含安全修复。请参阅 [安全构建说明](SECURITY.md)。旧的 v0.1.3 下载包未包含这些修复。
 
 纯 Electron（JavaScript / HTML / CSS）。
 
@@ -10,11 +12,11 @@
 
 ## 功能
 
-- **三个区服都能用** —— 国服 / 台服 / 日服，自动认目录、自动配对启动参数
-- **拖拽导入** —— 文件夹、`.zip`、`.rar`、`.7z` 直接拖进窗口
+- **三个区服都能用** —— 支持国服 / 台服 / 日服的已知主程序名，启动前需手动选择官方游戏 EXE
+- **拖拽导入** —— 文件夹、`.zip` 直接拖进窗口
 - **自动识别** —— 自动找 Mod 根目录（最多 12 层），自动判断类型
-- **一键启动** —— 启动游戏并注入加载器，自动请求管理员权限
-- **开关切换** —— 游戏运行中也能启用/禁用，自动热重载
+- **一键启动** —— 仅以普通用户权限启动游戏并加载内置组件
+- **开关切换** —— 新导入默认停用，切换后重启游戏生效
 - **设置面板** —— 读取 Mod 自带的 `config.ui.json` 生成界面
 - **冲突检测** —— 分三档：确定冲突 / 可能干扰 / 只是提示
 - **双主题** —— 暖色（默认）和赛博
@@ -29,37 +31,16 @@
 | 台服 | `AzurPromilia_TC_game` | `AzurPromilia.exe` / `AzurPromiliaTC.exe` / `AzurPromilia_TC.exe` / `AzurPromiliaGlobal.exe` | `launcher.exe` / `AzurPromilia_TC_Gamelauncher.exe` / `AzurPromiliaLauncher.exe` |
 | 日服（Yostar） | `AZUPRO_JP` | `AzurPromiliaJP.exe` / `AzurPromilia.exe` | `AZUPRO_JP_Gamelauncher.exe` / `launcher.exe` |
 
-三个区服**不用手动选**，程序看游戏目录名就知道是哪个服。
-
-台服的主程序名标了四种可能写法，是因为同一款游戏在不同地区发行时改名过；
-程序会把这几个名字都试一遍，谁存在用谁。都不存在的话，点「选择游戏 exe」
-手动选一次就行（见下一节）。
+请选择已安装游戏的官方主程序。游戏更新导致文件变化时，请验证更新来源再重新选择。
 
 启动参数统一是 `-dx11 -start=azurpromilia_launcher`，来自各区服自带的
 `game-launcher-config.json`。少了 `-start=…` 游戏会弹「请使用启动器启动」并退回登录页。
 
 ---
 
-## 下载
+## 获取此分支
 
-到 **[Releases](../../releases/latest)** 页面下载最新的 `AzurModManager-0.1.3.zip`，解压即用，**绿色版，不用安装**。
-
-解压后得到：
-
-```
-AzurModManager-0.1.3\
-├── AzurModManager.exe      ← 双击这个
-├── resources\              程序本体和引擎
-├── 3DMigoto-LICENSE\       第三方组件许可证
-├── THIRD-PARTY-NOTICES.md  第三方许可声明
-├── LICENSE.txt             本项目许可证（GPL-3.0）
-└── *.dll                   运行库
-```
-
-第一次导入 Mod 后，程序会在 exe 同级自动创建 `mods\` 作为 Mod 仓库。
-整个文件夹可以放到任意位置，`mods\` 会跟着走。
-
----
+请按下面的「从源码运行」构建此分支。上游历史发行包没有这些安全修复。程序会在 EXE 同级创建 `mods\` 仓库。
 
 ## 快速开始
 
@@ -89,12 +70,7 @@ D:\AZUPRO_JP                           ← 日服
 认不出该选哪个的话：进到游戏目录里，选那个**图标是游戏图标、体积最大**
 的 exe，一般就对了。
 
-选错了也不要紧，程序会拦一下：
-
-- 你选的是崩溃处理器、反作弊之类的 exe → 程序发现同一目录里有真正的主程序，
-  会自动换成正确那个，弹个提示告诉你换了。
-- 你选的目录里根本没有主程序 → 会告诉你「这个目录里没有认识的游戏主程序」，
-  并列出它在找哪些文件名。这时候回去重新选。
+选错主程序时会提示重新选择，不会自动改选其他程序。
 
 ### 3. 装 Mod
 
@@ -108,7 +84,7 @@ D:\AZUPRO_JP                           ← 日服
 
 点「启动游戏」。
 
-**会弹 UAC 窗口，必须点「是」**，点「否」游戏能开但 Mod 不生效。
+管理器不会请求管理员权限。如果游戏必须提权或拦截注入，请使用游戏的官方启动器。
 
 ### 5. 进游戏
 
@@ -124,61 +100,31 @@ Mod 生效。
 | -------------------------- | ----------- |
 | 文件夹（里面有 `mod.ini` 或任意 ini） | ✅           |
 | 套了好几层文件夹                   | ✅（最多找 12 层） |
-| `.zip` / `.rar` / `.7z`    | ✅           |
+| `.zip`                    | ✅           |
 | 一次拖好几个                     | ✅           |
 | 混着不相关的文件                   | ✅（会自动跳过）    |
 
 ### 压缩包怎么解
 
-程序自动找系统里的工具：
-
-- `.zip` → 系统自带 `tar.exe`（Windows 10 1803+ 都有）
-- `.rar` → WinRAR 的 `UnRAR.exe` 或 7-Zip
-- `.7z` → 7-Zip
-
-没装的话，`.rar` / `.7z` 会提示你去装 7-Zip。
+内置解压器只接受 ZIP，并检查文件路径、大小、数量和校验值。RAR 或 7z 归档需要另行检查后使用文件夹导入。
 
 ### 装完之后
 
-Mod 出现在列表里，默认是**启用**状态。
-
-但**还没进游戏目录**——真正部署发生在点「启动游戏」的时候。
+Mod 出现在列表里，默认**停用**。确认来源后再启用。AzurLua 脚本可以访问游戏 API，请仅启用可信脚本。
 
 ### 删 Mod
 
-卡片右下角「⋯」→ 删除。仓库和引擎里的副本会一起清掉。
+在卡片上点删除，将仓库和引擎副本移入回收站。
 
 ---
 
-## 启动游戏的三个选项
+## 启动和切换 Mod
 
-| 选项           | 干什么              | 什么时候用      |
-| ------------ | ---------------- | ---------- |
-| **只启动游戏**    | 直接拉起游戏并注入        | 官方启动器已经开着了 |
-| **启动器 + 注入** | 先开官方启动器，等它拉游戏再注入 | 需要启动器做更新检查 |
-| **纯原版**      | 不注入              | 排查问题       |
+- **启动并注入**：启动已选定的 EXE，并加载内置 3DMigoto。
+- **启动并注入 + AzurLua**：另需确认加载 Lua 脚本运行时。
+- **纯原版**：启动已选定的 EXE，不注入加载器。
 
-启动前会自动检查：游戏路径、官方启动器是否在跑、游戏目录有没有外来 DLL。
-
----
-
-## 启用 / 禁用
-
-点卡片上的开关就行。
-
-**游戏运行中也能切**：
-
-- 游戏没开 → 只改文件
-- 游戏在跑 → 改完自动发 `Ctrl+Alt+F10` 让 3DMigoto 重载
-
-不同 Mod 类型的热重载能力不同：
-
-| 类型                | 热重载      |
-| ----------------- | -------- |
-| 3DMigoto（模型 / 贴图） | ✅ 有效     |
-| AzurLua（脚本）       | ❌ 必须重启游戏 |
-
-**注意**：3DMigoto 的重载会清除 Mod 的保存设置（某些 Mod 的开关状态会回到默认）。
+启用和停用后重启游戏。手动重载只向已验证且位于前台的游戏窗口发送普通重载键。
 
 ---
 
@@ -259,7 +205,7 @@ Mod 出现在列表里，默认是**启用**状态。
 
 ### 日服 / 台服启动了，但 Mod 一个都没生效
 
-先确认游戏路径对上了、且点「启动游戏」时 UAC 弹窗点了「是」。
+先确认所选游戏主程序的路径正确。
 
 都做了还不生效，去「诊断」页看 **`d3dx.ini target`** 这一行：
 
@@ -277,10 +223,6 @@ Mod 出现在列表里，默认是**启用**状态。
 回到游戏目录里，选那个**图标是游戏图标、体积最大**的 exe。
 程序会记住这个目录，下次直接用。
 
-### 提示「找不到官方启动器」
-
-只有「启动器 + 注入」模式才需要官方启动器。用「只启动游戏」模式可以完全绕过它。
-
 ### 拖进去没反应
 
 确认拖的是文件夹或压缩包，不是单个文件。
@@ -291,31 +233,34 @@ v0.1.0 已修复。仓库现在在 `exe 同级目录\mods\`。
 
 ---
 
+## 界面语言 / Language
+
+设置 → 外观 → 「界面语言 / Language」可选 跟随系统 / 简体中文 / English，切换后界面会重新加载。
+默认显示英文。「跟随系统」在中文系统显示中文，其他系统显示英文。
+
+Choose English under **Settings → Appearance → Language**. In Chinese, open **设置 → 外观 → 界面语言 / Language**. The interface reloads when you switch.
+English is the default. Choose Follow system to use Simplified Chinese on a Chinese-language system and English on other systems.
+
+**给开发者：**
+
+- 源码里的中文原文就是翻译的 key：`t('普通用户模式')`；带变量时用 `t('已导入 {0} 个 Mod', n)`。
+  中文界面直接用原文，英文在 `lib/locales/en.json`，查不到时退回中文。实现见 `lib/i18n.js`。
+- `ui/index.html` 里的静态文字不用改，启动时由 `ui/app.js` 的 `translateStatic()` 按 `en.json` 替换。
+- 新增或修改了界面文字后跑一次 `node scripts/check-i18n.js`，会列出缺英文翻译的 key、没包 `t()` 的中文和不再使用的条目。
+- 主进程（`main.js`、`lib/`）里不要在模块顶层调用 `t()`：语言是启动后才设定的，而且可以随时切换。
+English translation adapted from [Nur Zaman’s upstream pull request](https://github.com/ziHeng27-3/AzurPromiliaModManager/pull/1).
+
 ## 从源码运行
 
-需要 Node.js 18+。
+需要 Windows x64 和 Node.js 22.12 或更新版本。
 
 ```bash
-npm install
+npm ci
 npm start
 ```
 
-## 构建
-
-```bash
-# 文件夹版（推荐）
-npx electron-builder --win --dir
-
-# 便携版（单文件）
-npm run dist
-```
-
-国内网络建议先设镜像：
-
-```powershell
-$env:ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
-$env:ELECTRON_BUILDER_BINARIES_MIRROR = "https://npmmirror.com/mirrors/electron-builder-binaries/"
-```
+`npm start` 构建并打开目录版。单独构建目录版可用 `npm run build:dir`。发布用的
+`npm run dist` 需要配置 Windows 代码签名证书。构建请使用官方 npm 和 Electron 下载源。
 
 ---
 
@@ -488,6 +433,39 @@ Start-Process -FilePath cmd.exe `
 | worker 文件缺失 | 内部脚本不在预期位置，属于程序问题 |
 
 - 打包目标从 `portable`（自解压器）改回 `dir`，产物是解压即用的目录
+
+**修复 Mod 开关不生效（顺带修掉一个会损坏 Mod 的问题）**
+
+以前点开关是往 `mod.ini` 里写 `enabled = 0`，这条路有两个问题：
+
+1. **3DMigoto 根本没有 `enabled` 这个字段**（`d3dx.ini` 里零匹配），
+   所以关了也照样加载，开关只是改了界面显示。
+2. 更糟的是写入位置——代码把 `[mod]` 插到文件**最前面**，
+   而 `namespace = ...` 必须写在第一个段之前。插入后它落进了 `[mod]` 段内部，
+   **文件级命名空间失效**，mod 里所有 `CommandList\<namespace>\...` 的引用全部找不到。
+   一旦点过开关，这个 mod 就永久坏了（关掉再打开也修不回来）。
+
+现在改成**目录改名**：
+
+```
+mods\枫糖  ⇄  mods\DISABLED_枫糖
+```
+
+`d3dx.ini` 里本来就有 `exclude_recursive = DISABLED*`，带前缀的目录不会被载入。
+这条路径完全不动 mod 内容，namespace 不会坏，关掉再打开是无损的。
+
+配套改动：
+
+- 扫描时也把 `DISABLED_*` 目录读出来（标记为停用），否则界面里看不到它，就没法再启用
+- 显示名 / 版本号解析时去掉 `DISABLED_` 前缀
+- 删除 mod 时同时清理带前缀和不带前缀的引擎副本
+- 停用时立刻删掉引擎副本，启用时立刻重新部署
+
+**修复同步时不删除已移除的文件**
+
+`syncDir` 的注释写着「删除 dst 里 src 没有的」，但实现只遍历了 src，从不遍历 dst。
+结果是 mod 更新删掉的文件会一直堆在引擎目录里。现在真的会删了，
+只保留 3DMigoto 的运行时产物（`*.bin` / `*.log` / `*.tmp`）。
 
 
 ### 0.1.2

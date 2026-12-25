@@ -7,6 +7,8 @@ const noop = async () => ({});
 
 // 每个方法都能被调用，返回宽松兜底，避免 init() 中途抛错
 const impl = {
+  getLanguage: async () => ({ lang: 'zh-CN', setting: 'auto', messages: {} }),
+  setLanguage: noop,
   loadState: async () => ({ gameDir: 'D:\\AzurPromilia\\AzurPromilia_Game', settings: { theme: 'warm' } }),
   saveState: noop,
   discoverGames: async () => [],

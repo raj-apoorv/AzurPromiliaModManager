@@ -6,6 +6,71 @@
 
 const $ = (id) => document.getElementById(id);
 
+let locale = { lang: 'zh-CN', setting: 'en', messages: {} };
+
+function t(key, ...args) {
+  const text = Object.hasOwn(locale.messages, key) ? locale.messages[key] : key;
+  return args.length ? text.replace(/\{(\d+)\}/g, (placeholder, index) =>
+    Number(index) < args.length ? String(args[index]) : placeholder) : text;
+}
+
+const inlineTags = {
+  b: new Set(['']),
+  code: new Set(['']),
+  span: new Set(['li-tag', 'li-tag warn']),
+};
+
+// Only texts and a known set of inline styles are read from the bundled dictionary.
+function replaceInline(element, message) {
+  const fragment = document.createDocumentFragment();
+  const stack = [fragment];
+  for (const text of message.split(/(<\/?(?:b|code|span)(?: class="li-tag(?: warn)?")?>)/g)) {
+    const open = /^<(b|code|span)(?: class="(li-tag(?: warn)?)")?>$/.exec(text);
+    const close = /^<\/(b|code|span)>$/.exec(text);
+    if (open && inlineTags[open[1]].has(open[2] || '')) {
+      const child = document.createElement(open[1]);
+      if (open[2]) child.className = open[2];
+      stack.at(-1).append(child);
+      stack.push(child);
+    } else if (close && stack.at(-1).localName === close[1]) {
+      stack.pop();
+    } else if (text) {
+      stack.at(-1).append(document.createTextNode(text.replace(/&amp;/g, '&')));
+    }
+  }
+  element.replaceChildren(fragment);
+}
+
+function translateStatic() {
+  document.documentElement.lang = locale.lang;
+  if (locale.lang !== 'en') return;
+  const table = locale.messages;
+  function tr(text) {
+    const key = text.trim();
+    return Object.hasOwn(table, key) ? text.replace(key, () => table[key]) : text;
+  }
+  function walk(element) {
+    for (const key of ['title', 'placeholder', 'aria-label', 'alt']) {
+      if (element.hasAttribute(key)) element.setAttribute(key, tr(element.getAttribute(key)));
+    }
+    const children = Array.from(element.childNodes);
+    const inlineOnly = element.children.length && Array.from(element.children).every(child =>
+      Object.hasOwn(inlineTags, child.localName) &&
+      inlineTags[child.localName].has(child.className) && child.children.length === 0 &&
+      Array.from(child.attributes).every(attribute => attribute.name === 'class'));
+    if (inlineOnly && Object.hasOwn(table, element.innerHTML.trim())) {
+      replaceInline(element, table[element.innerHTML.trim()]);
+      return;
+    }
+    for (const child of children) {
+      if (child.nodeType === Node.TEXT_NODE) child.nodeValue = tr(child.nodeValue);
+      else if (child.nodeType === Node.ELEMENT_NODE && !['script', 'style'].includes(child.localName)) walk(child);
+    }
+  }
+  walk(document.body);
+  document.title = tr(document.title);
+}
+
 const state = {
   gameDir: null,
   sourceDir: null,
@@ -44,9 +109,9 @@ function setStatus(text, kind = '') {
 
 function appendLog(line) {
   const el = $('deployLog');
-  if (el.textContent === '等待操作…') el.textContent = '';
-  const t = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-  el.textContent += `[${t}] ${line}\n`;
+  if (el.textContent === t('等待操作…')) el.textContent = '';
+  const ts = new Date().toLocaleTimeString(locale.lang, { hour12: false });
+  el.textContent += `[${ts}] ${line}\n`;
   el.scrollTop = el.scrollHeight;
 }
 
@@ -80,15 +145,15 @@ async function refreshFormatHints() {
 
     const tip = $('tipImport');
     if (tip) {
-      tip.textContent = `把 Mod 文件夹或压缩包（${exts}）拖进窗口即可导入，会自动识别类型并放到正确位置。点卡片可查看详情。`;
+      tip.textContent = t('把 Mod 文件夹或压缩包（{0}）拖进窗口即可导入，会自动识别类型并放到正确位置。点卡片可查看详情。', exts);
     }
     const empty = $('emptyHint');
     if (empty) {
-      empty.textContent = `把 Mod 文件夹或压缩包（${exts}）拖到窗口里，或者点右上角「导入 Mod」`;
+      empty.textContent = t('把 Mod 文件夹或压缩包（{0}）拖到窗口里，或者点右上角「导入 Mod」', exts);
     }
     const fmt = $('formatHint');
     if (fmt) {
-      fmt.textContent = `支持文件夹 / ${exts}，自动识别 mod 类型`;
+      fmt.textContent = t('支持文件夹 / {0}，自动识别 mod 类型', exts);
     }
   } catch { /* ignore */ }
 }
@@ -96,6 +161,26 @@ async function refreshFormatHints() {
 // ── 初始化 ───────────────────────────────────
 
 async function init() {
+  locale = await api.getLanguage();
+  translateStatic();
+  const selector = $('setLanguage');
+  selector.replaceChildren(
+    new Option(t('跟随系统'), 'auto'),
+    new Option('简体中文', 'zh-CN'),
+    new Option('English', 'en'),
+  );
+  selector.value = locale.setting;
+  selector.addEventListener('change', async () => {
+    selector.disabled = true;
+    try {
+      await api.setLanguage(selector.value);
+      window.location.reload();
+    } catch (error) {
+      selector.value = locale.setting;
+      selector.disabled = false;
+      toast(error.message, 'err');
+    }
+  });
   const saved = await api.loadState();
   if (saved.gameDir) {
     state.gameDir = saved.gameDir;
@@ -113,14 +198,14 @@ async function init() {
     await refreshAll();
   } else {
     // 没选游戏：给出明确指引，别让人干瞪眼
-    $('gamePath').textContent = '还没选择游戏 exe —— 点右边「选择游戏 exe」';
+    $('gamePath').textContent = t('还没选择游戏 exe —— 点右边「选择游戏 exe」');
     $('gamePath').style.color = 'var(--warn, #b8802a)';
-    appendLog('还没选择游戏 exe。');
-    appendLog('点顶部的「选择游戏 exe」，选中游戏主程序 .exe 文件（不是文件夹）。');
-    appendLog('国服：D:\\AzurPromilia\\AzurPromilia_Game\\AzurPromilia.exe');
-    appendLog('台服：...\\AzurPromilia_TC_game\\AzurPromilia.exe（也可能叫 AzurPromiliaTC.exe）');
-    appendLog('日服：D:\\AZUPRO_JP\\AzurPromiliaJP.exe');
-    appendLog('认不出叫哪个的话：选中游戏目录里那个最大的 exe，图标就是游戏图标。');
+    appendLog(t('还没选择游戏 exe。'));
+    appendLog(t('点顶部的「选择游戏 exe」，选中游戏主程序 .exe 文件（不是文件夹）。'));
+    appendLog(t('国服：D:\\AzurPromilia\\AzurPromilia_Game\\AzurPromilia.exe'));
+    appendLog(t('台服：...\\AzurPromilia_TC_game\\AzurPromilia.exe（也可能叫 AzurPromiliaTC.exe）'));
+    appendLog(t('日服：D:\\AZUPRO_JP\\AzurPromiliaJP.exe'));
+    appendLog(t('认不出叫哪个的话：选中游戏目录里那个最大的 exe，图标就是游戏图标。'));
   }
 
   const v = await api.version();
@@ -148,11 +233,8 @@ $('btnPickGame').addEventListener('click', async () => {
     const dir = await api.pickGame();
     if (!dir) return;
     state.gameDir = dir;
-    const s = await api.loadState();
-    s.gameDir = dir;
-    await api.saveState(s);
     await refreshAll();
-    toast('已选择游戏 exe', 'ok');
+    toast(t('已选择游戏 exe'), 'ok');
   } catch (e) {
     toast(e.message, 'err');
   }
@@ -165,22 +247,22 @@ api.onDeployLog((msg) => appendLog(msg));
 async function refreshEngine() {
   try {
     const eng = await api.inspectEngine();
-    $('sourcePath').textContent = eng.ok ? eng.dir : (eng.dir + '（不完整）');
+    $('sourcePath').textContent = eng.ok ? eng.dir : (eng.dir + t('（不完整）'));
     $('sourcePath').title = eng.dir;
   } catch (e) {
-    $('sourcePath').textContent = '检测失败';
+    $('sourcePath').textContent = t('检测失败');
   }
 }
 
 $('btnInspectEngine').addEventListener('click', async () => {
   await refreshEngine();
-  toast('已重新检测引擎', 'ok');
+  toast(t('已重新检测引擎'), 'ok');
 });
 
 $('btnOpenEngine').addEventListener('click', async () => {
   try {
     const eng = await api.inspectEngine();
-    await api.openFolder(eng.dir);
+    await api.openEngine();
   } catch (e) {
     toast(e.message, 'err');
   }
@@ -195,23 +277,23 @@ async function inspect() {
     const clean = r.state === 'clean';
     const missing = r.state === 'missing';
 
-    if (clean) badge.textContent = '正常';
-    else if (missing) badge.textContent = '目录不对';
-    else if (r.state === 'blocked') badge.textContent = '有外来 DLL';
-    else badge.textContent = '有代理';
+    if (clean) badge.textContent = t('正常');
+    else if (missing) badge.textContent = t('目录不对');
+    else if (r.state === 'blocked') badge.textContent = t('有外来 DLL');
+    else badge.textContent = t('有代理');
     badge.className = 'badge ' + (clean ? 'badge-ok' : 'badge-err');
 
     // 目录里根本没有游戏主程序时，「清理外来 DLL」这个按钮没有意义，禁掉
     $('btnCleanGame').disabled = clean || missing;
 
     // 侧边栏状态：干净=就绪，否则提示要清理
-    if (clean) setStatus('就绪', 'ok');
-    else if (missing) setStatus('游戏目录不对', 'err');
-    else setStatus(r.state === 'blocked' ? '需清理' : '有代理', 'err');
+    if (clean) setStatus(t('就绪'), 'ok');
+    else if (missing) setStatus(t('游戏目录不对'), 'err');
+    else setStatus(r.state === 'blocked' ? t('需清理') : t('有代理'), 'err');
 
-    appendLog('游戏目录：' + (r.details.length ? r.details.join(' / ') : '正常'));
+    appendLog(t('游戏目录：') + (r.details.length ? r.details.join(' / ') : t('正常')));
   } catch (e) {
-    setStatus('检测失败', 'err');
+    setStatus(t('检测失败'), 'err');
     toast(e.message, 'err');
   }
 }
@@ -220,27 +302,21 @@ $('btnInspect').addEventListener('click', inspect);
 
 $('btnCleanGame').addEventListener('click', async () => {
   if (!state.gameDir) return;
-  const ok = confirm('将把游戏目录下的外来 DLL 移走。\n不会动游戏本体。继续？');
-  if (!ok) return;
-  appendLog('── 清理游戏目录 ──');
   try {
-    await api.cleanGame({ gameDir: state.gameDir });
+    const result = await api.cleanGame();
+    if (result.removed.length) appendLog(t('已移入回收站：{0}', result.removed.join(t('、'))));
     await inspect();
-    toast('已清理', 'ok');
-  } catch (e) {
-    appendLog('✗ ' + e.message);
-    toast(e.message, 'err');
-  }
+  } catch (error) { appendLog('✗ ' + error.message); }
 });
 
 $('btnSync').addEventListener('click', async () => {
   $('btnSync').disabled = true;
-  appendLog('── 部署仓库到引擎 ──');
+  appendLog(t('── 部署仓库到引擎 ──'));
   try {
     const r = await api.repoDeploy();
-    appendLog(`部署完成：${r.deployed.length} 个，失败 ${r.errors.length} 个`);
+    appendLog(t('部署完成：{0} 个，失败 {1} 个', r.deployed.length, r.errors.length));
     await loadMods();
-    toast(`已部署 ${r.deployed.length} 个 Mod`, 'ok');
+    toast(t('已部署 {0} 个 Mod', r.deployed.length), 'ok');
   } catch (e) {
     appendLog('✗ ' + e.message);
     toast(e.message, 'err');
@@ -250,7 +326,7 @@ $('btnSync').addEventListener('click', async () => {
 });
 
 $('btnClearLog').addEventListener('click', () => {
-  $('deployLog').textContent = '等待操作…';
+  $('deployLog').textContent = t('等待操作…');
 });
 
 // ── Mod 列表 ─────────────────────────────────
@@ -319,66 +395,66 @@ function renderMods() {
     : state.mods;
 
   $('modCount').textContent = q
-    ? `找到 ${filtered.length} / ${state.mods.length} 个`
-    : `共 ${state.mods.length} 个 Mod`;
+    ? t('找到 {0} / {1} 个', filtered.length, state.mods.length)
+    : t('共 {0} 个 Mod', state.mods.length);
 
   if (!filtered.length) {
     grid.innerHTML = `<div class="empty-state" id="modEmpty">
       <div class="empty-icon">${ICON.box}</div>
-      <p>${state.mods.length ? '没有匹配的 Mod' : '把 Mod 拖进来'}</p>
-      <span class="muted">${state.mods.length ? '换个关键词试试' : '文件夹、压缩包都可以，自动识别并放到正确位置'}</span>
+      <p>${state.mods.length ? t('没有匹配的 Mod') : t('把 Mod 拖进来')}</p>
+      <span class="muted">${state.mods.length ? t('换个关键词试试') : t('文件夹、压缩包都可以，自动识别并放到正确位置')}</span>
     </div>`;
     return;
   }
 
   grid.innerHTML = filtered.map((m, i) => {
     const idx = state.mods.indexOf(m);
-    const thumb = m.preview
-      ? `style="background-image:url('file:///${m.preview.replace(/\\/g, '/').replace(/'/g, "\\'")}')"`
-      : '';
+    const thumb = typeof m.preview === 'string' && m.preview.startsWith('file:///')
+      ? `<img class="mod-preview" alt="" src="${escapeHtml(m.preview)}">` : '';
     const metaParts = [];
-    if (m.textures) metaParts.push(`<span>贴图 ${m.textures}</span>`);
-    if (m.shaders) metaParts.push(`<span>着色器 ${m.shaders}</span>`);
-    if (m.buffers) metaParts.push(`<span>缓冲 ${m.buffers}</span>`);
+    if (m.textures) metaParts.push(`<span>${t('贴图 {0}', m.textures)}</span>`);
+    if (m.shaders) metaParts.push(`<span>${t('着色器 {0}', m.shaders)}</span>`);
+    if (m.buffers) metaParts.push(`<span>${t('缓冲 {0}', m.buffers)}</span>`);
     if (m.sizeBytes) metaParts.push(`<span>${fmtBytes(m.sizeBytes)}</span>`);
 
     const unsupported = m.compatible === false;
     const isLua = m.type === 'azurlua' || m.api === 'azlua1';
     const typeLabel = isLua ? 'AzurLua' : '3DMigoto';
     const typeTip = isLua
-      ? '功能类 Mod：需要加载器注入游戏逻辑层。启动时请选「启动并注入 + AzurLua」，否则不会生效。'
-      : '外观类 Mod：只替换模型与贴图，任何启动方式都能生效。';
+      ? t('功能类 Mod：需要加载器注入游戏逻辑层。启动时请选「启动并注入 + AzurLua」，否则不会生效。')
+      : t('外观类 Mod：替换模型与贴图。请选择「启动并注入」。');
 
     // 热键徽章：最多显示 4 个，多了折叠
     const hk = m.hotkeys || [];
     const hkShown = hk.slice(0, 4);
     const hkMore = hk.length - hkShown.length;
     const hotkeyHtml = hk.length ? `
-      <div class="mod-hotkeys" title="这个 Mod 注册的按键，具体作用见 Mod 说明">
-        <span class="hk-label">按键</span>
+      <div class="mod-hotkeys" title="${t('这个 Mod 注册的按键，具体作用见 Mod 说明')}">
+        <span class="hk-label">${t('按键')}</span>
         ${hkShown.map(k => `<span class="hk">${escapeHtml(k)}</span>`).join('')}
         ${hkMore > 0 ? `<span class="hk more">+${hkMore}</span>` : ''}
       </div>` : '';
 
     const authorHtml = m.author
-      ? `<span class="mod-author" title="作者">${escapeHtml(m.author)}</span>`
+      ? `<span class="mod-author" title="${t('作者')}">${escapeHtml(m.author)}</span>`
       : '';
 
     // 冲突标记
     let conflictHtml = '';
     if (m.conflictLevel) {
       const isErr = m.conflictLevel === 'error';
-      const tip = (m.conflicts || []).map(c => c.title).join('；');
+      const tip = (m.conflicts || []).map(c => c.title).join(t('；'));
       conflictHtml = `<span class="mod-conflict ${isErr ? 'err' : 'warn'}"
-        title="${escapeHtml(tip)}">${isErr ? '冲突' : '警告'}</span>`;
+        title="${escapeHtml(tip)}">${isErr ? t('冲突') : t('警告')}</span>`;
     }
 
     return `<div class="mod-card ${m.enabled && !unsupported ? '' : 'disabled'}" data-idx="${idx}">
-      <div class="mod-thumb" ${thumb}>
+      <div class="mod-thumb">
+        ${thumb}
         <span class="mod-type ${isLua ? 'lua' : ''}" title="${escapeHtml(typeTip)}">${typeLabel}</span>
-        ${unsupported ? '<span class="mod-unsupported">不兼容</span>' : ''}
+        ${unsupported ? `<span class="mod-unsupported">${t('不兼容')}</span>` : ''}
         ${conflictHtml}
-        ${m.preview ? '' : `<div class="ph">${ICON.box}</div>`}
+        ${thumb ? '' : `<div class="ph">${ICON.box}</div>`}
       </div>
       <div class="mod-body">
         <div class="mod-title">
@@ -386,17 +462,17 @@ function renderMods() {
           ${m.version ? `<div class="mod-ver">v${escapeHtml(m.version)}</div>` : ''}
         </div>
         <div class="mod-sub">${authorHtml}</div>
-        <div class="mod-desc">${escapeHtml(unsupported ? (m.incompatibleReason || '当前部署方式无法加载') : (m.description || '无描述'))}</div>
+        <div class="mod-desc">${escapeHtml(unsupported ? (m.incompatibleReason || t('当前部署方式无法加载')) : (m.description || t('无描述')))}</div>
         ${hotkeyHtml}
         <div class="mod-meta">${metaParts.join('')}</div>
         <div class="mod-foot">
-          <label class="switch" title="${m.enabled ? '点击停用' : '点击启用'}">
+          <label class="switch" title="${m.enabled ? t('点击停用') : t('点击启用')}">
             <input type="checkbox" ${m.enabled ? 'checked' : ''} ${unsupported ? 'disabled' : ''} data-toggle="${idx}">
             <span class="track"></span>
           </label>
           <div class="mod-actions">
-            <button class="icon-btn" data-open="${idx}" title="打开文件夹">${ICON.open}</button>
-            <button class="icon-btn danger" data-del="${idx}" title="删除">${ICON.trash}</button>
+            <button class="icon-btn" data-open="${idx}" title="${t('打开文件夹')}">${ICON.open}</button>
+            <button class="icon-btn danger" data-del="${idx}" title="${t('删除')}">${ICON.trash}</button>
           </div>
         </div>
       </div>
@@ -409,15 +485,11 @@ function renderMods() {
       const mod = state.mods[+cb.dataset.toggle];
       const enabled = e.target.checked;
       try {
-        const r = await api.toggleMod({ gameDir: state.gameDir, mod, enabled });
-        mod.enabled = enabled;
+        const r = await api.toggleMod({ folder: mod.folder, enabled });
+        if (!r?.ok) { e.target.checked = !enabled; return; }
         // 重新扫码：冲突是后端算的，光重画 DOM 不会更新
         await loadMods();
-        if (r && r.reloaded) {
-          toast(`${mod.name} 已${enabled ? '启用' : '禁用'}，游戏内已重载`, 'ok');
-        } else {
-          toast(`${mod.name} 已${enabled ? '启用' : '禁用'}`, 'ok');
-        }
+        toast(enabled ? t('{0} 已启用，重启游戏后生效', mod.name) : t('{0} 已停用，重启游戏后生效', mod.name), 'ok');
         // 如果正停在冲突页，同步刷新
         if ($('view-conflicts').classList.contains('active')) await loadConflicts();
       } catch (err) {
@@ -431,7 +503,7 @@ function renderMods() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const mod = state.mods[+btn.dataset.open];
-      api.openFolder(mod.path);
+      api.openFolder(mod.folder);
     });
   });
 
@@ -440,10 +512,10 @@ function renderMods() {
       e.stopPropagation();
       const mod = state.mods[+btn.dataset.del];
       try {
-        const ok = await api.removeMod({ mod });
+        const ok = await api.removeMod(mod.folder);
         if (ok) {
           await loadMods();
-          toast('已删除', 'ok');
+          toast(t('已删除'), 'ok');
         }
       } catch (err) {
         toast(err.message, 'err');
@@ -467,7 +539,7 @@ async function openDetail(mod) {
   $('dTitle').textContent = mod.name;
   $('dSub').textContent = (mod.type === 'azurlua' ? 'AzurLua' : '3DMigoto') +
     (mod.version ? ' · v' + mod.version : '');
-  $('dBody').innerHTML = '<p class="muted">读取中…</p>';
+  $('dBody').innerHTML = `<p class="muted">${t('读取中…')}</p>`;
   $('drawerMask').classList.add('on');
   $('modDrawer').classList.add('on');
 
@@ -489,36 +561,36 @@ function renderDetail(d) {
   const rows = [];
   const add = (k, v) => { if (v !== undefined && v !== null && v !== '') rows.push([k, v]); };
 
-  add('名称', escapeHtml(m.name));
-  add('标识', `<code>${escapeHtml(m.id)}</code>`);
-  add('类型', m.type === 'azurlua' ? 'AzurLua（需注入运行时）' : '3DMigoto（渲染层）');
-  add('版本', m.version ? 'v' + escapeHtml(m.version) : '');
-  add('作者', m.author ? escapeHtml(m.author) : '');
-  add('入口', m.entry ? `<code>${escapeHtml(m.entry)}</code>` : '');
-  add('体积', fmtBytes(m.sizeBytes));
-  add('内容', [
-    m.textures ? `贴图 ${m.textures}` : '',
-    m.buffers ? `缓冲 ${m.buffers}` : '',
-    m.shaders ? `着色器 ${m.shaders}` : '',
+  add(t('名称'), escapeHtml(m.name));
+  add(t('标识'), `<code>${escapeHtml(m.id)}</code>`);
+  add(t('类型'), m.type === 'azurlua' ? t('AzurLua（需注入运行时）') : t('3DMigoto（渲染层）'));
+  add(t('版本'), m.version ? 'v' + escapeHtml(m.version) : '');
+  add(t('作者'), m.author ? escapeHtml(m.author) : '');
+  add(t('入口'), m.entry ? `<code>${escapeHtml(m.entry)}</code>` : '');
+  add(t('体积'), fmtBytes(m.sizeBytes));
+  add(t('内容'), [
+    m.textures ? t('贴图 {0}', m.textures) : '',
+    m.buffers ? t('缓冲 {0}', m.buffers) : '',
+    m.shaders ? t('着色器 {0}', m.shaders) : '',
   ].filter(Boolean).join(' · '));
-  add('状态', (m.enabled ? '已启用' : '已停用') + ' · ' + (m.compatible === false ? '不可用' : '可用'));
-  add('仓库', `<code>${escapeHtml(m.path)}</code>`);
-  add('部署到', d.deployed
+  add(t('状态'), (m.enabled ? t('已启用') : t('已停用')) + ' · ' + (m.compatible === false ? t('不可用') : t('可用')));
+  add(t('仓库'), `<code>${escapeHtml(m.path)}</code>`);
+  add(t('部署到'), d.deployed
     ? `<code>${escapeHtml(d.deployedTo)}</code>`
-    : '<span class="muted">尚未部署</span>');
+    : `<span class="muted">${t('尚未部署')}</span>`);
 
   let html = `<div class="d-sec">
-    <div class="d-sec-title">基本信息</div>
+    <div class="d-sec-title">${t('基本信息')}</div>
     <dl class="d-kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
   </div>`;
 
   // 说明文档入口
   if (d.docFiles && d.docFiles.length) {
     html += `<div class="d-sec">
-      <div class="d-sec-title">说明文档</div>
+      <div class="d-sec-title">${t('说明文档')}</div>
       <div class="d-doc-row">
         ${d.docFiles.map(f => `
-          <button class="btn btn-ghost btn-sm" data-doc="${escapeHtml(f.path)}">
+          <button class="btn btn-ghost btn-sm" data-doc="${escapeHtml(f.name)}">
             ${escapeHtml(f.name)}
           </button>`).join('')}
       </div>
@@ -527,21 +599,21 @@ function renderDetail(d) {
 
   if (m.description) {
     html += `<div class="d-sec">
-      <div class="d-sec-title">描述</div>
+      <div class="d-sec-title">${t('描述')}</div>
       <div style="font-size:12.5px;line-height:1.7;color:var(--fg-1)">${escapeHtml(m.description)}</div>
     </div>`;
   }
 
   if (m.hotkeys && m.hotkeys.length) {
     const secInfo = m.keySectionCount
-      ? `<div class="d-hint">这个 Mod 有 ${m.keySectionCount} 个可切换项，共占用 ${m.hotkeys.length} 个按键。</div>`
-      : `<div class="d-hint">这个 Mod 注册了 ${m.hotkeys.length} 个快捷键，进入游戏后生效。</div>`;
+      ? `<div class="d-hint">${t('这个 Mod 有 {0} 个可切换项，共占用 {1} 个按键。', m.keySectionCount, m.hotkeys.length)}</div>`
+      : `<div class="d-hint">${t('这个 Mod 注册了 {0} 个快捷键，进入游戏后生效。', m.hotkeys.length)}</div>`;
 
     html += `<div class="d-sec">
-      <div class="d-sec-title">占用的按键（${m.hotkeys.length}）</div>
+      <div class="d-sec-title">${t('占用的按键（{0}）', m.hotkeys.length)}</div>
       ${secInfo}
       <div class="d-keys">${m.hotkeys.map(k => `<span class="d-key">${escapeHtml(k)}</span>`).join('')}</div>
-      <div class="d-hint" style="margin-top:8px;margin-bottom:0">具体作用请参考 Mod 自带的说明文档。</div>
+      <div class="d-hint" style="margin-top:8px;margin-bottom:0">${t('具体作用请参考 Mod 自带的说明文档。')}</div>
     </div>`;
   }
 
@@ -563,7 +635,7 @@ function renderDetail(d) {
     const maxDepth = Math.min(3, Math.max(...d.tree.map(t => t.depth)));
     const shown = d.tree.filter(t => t.depth <= maxDepth).slice(0, 300);
     html += `<div class="d-sec">
-      <div class="d-sec-title">文件（${d.tree.length}${d.tree.length > 300 ? '+' : ''} 项）</div>
+      <div class="d-sec-title">${t('文件（{0} 项）', d.tree.length + (d.tree.length > 300 ? '+' : ''))}</div>
       <div class="d-tree">${shown.map(t => `
         <div class="row">
           <span style="padding-left:${t.depth * 14}px" class="${t.dir ? 'isdir' : ''}">${escapeHtml(t.name)}</span>
@@ -576,20 +648,20 @@ function renderDetail(d) {
 
   // 说明文档按钮
   $('dBody').querySelectorAll('[data-doc]').forEach(btn => {
-    btn.addEventListener('click', () => api.openFolder(btn.dataset.doc));
+    btn.addEventListener('click', () => api.openModDoc({ folder: m.folder, name: btn.dataset.doc }));
   });
 
   // 配置保存 / 重置
   $('dBody').querySelectorAll('[data-cfg-save]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.cfgSave;
-      const form = $('dBody').querySelector(`[data-cfg-id="${id}"]`);
+      const form = btn.closest('.d-sec')?.querySelector('.cfg-form');
       if (!form) return;
       btn.disabled = true;
       try {
         const values = collectConfigValues(form);
-        await api.saveModConfig({ modId: id, values });
-        toast('设置已保存，进游戏生效', 'ok');
+        await api.saveModConfig({ folder: id, values });
+        toast(t('设置已保存，进游戏生效'), 'ok');
       } catch (e) {
         toast(e.message, 'err');
       } finally {
@@ -601,12 +673,12 @@ function renderDetail(d) {
   $('dBody').querySelectorAll('[data-cfg-reset]').forEach(btn => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.cfgReset;
-      if (!confirm('恢复这个 Mod 的默认设置？')) return;
+      if (!confirm(t('恢复这个 Mod 的默认设置？'))) return;
       try {
-        await api.resetModConfig({ modId: id });
-        const mod = state.mods.find(m => m.id === id);
+        await api.resetModConfig(id);
+        const mod = state.mods.find(m => m.folder === id);
         if (mod) openDetail(mod);
-        toast('已恢复默认', 'ok');
+        toast(t('已恢复默认'), 'ok');
       } catch (e) {
         toast(e.message, 'err');
       }
@@ -632,13 +704,13 @@ function renderConfigSection(cfg) {
   }
 
   return `<div class="d-sec">
-    <div class="d-sec-title">设置项（${cfg.fields.length}）</div>
-    <div class="d-hint">这些是 Mod 作者定义的可调项。改完点「保存设置」，进游戏后生效。</div>
-    <div class="cfg-form" data-cfg-id="${escapeHtml(cfg.id)}">${body}</div>
+    <div class="d-sec-title">${t('设置项（{0}）', cfg.fields.length)}</div>
+    <div class="d-hint">${t('这些是 Mod 作者定义的可调项。改完点「保存设置」，进游戏后生效。')}</div>
+    <div class="cfg-form" data-cfg-id="${escapeHtml(cfg.folder)}">${body}</div>
     <div class="cfg-actions">
-      <button class="btn btn-primary btn-sm" data-cfg-save="${escapeHtml(cfg.id)}">保存设置</button>
-      <button class="btn btn-ghost btn-sm" data-cfg-reset="${escapeHtml(cfg.id)}">恢复默认</button>
-      ${cfg.exists ? `<span class="cfg-path">已保存过</span>` : ''}
+      <button class="btn btn-primary btn-sm" data-cfg-save="${escapeHtml(cfg.folder)}">${t('保存设置')}</button>
+      <button class="btn btn-ghost btn-sm" data-cfg-reset="${escapeHtml(cfg.folder)}">${t('恢复默认')}</button>
+      ${cfg.exists ? `<span class="cfg-path">${t('已保存过')}</span>` : ''}
     </div>
   </div>`;
 }
@@ -660,17 +732,17 @@ function renderConfigField(f, modId) {
 
   if (f.type === 'number') {
     const attrs = [
-      f.min !== undefined ? `min="${f.min}"` : '',
-      f.max !== undefined ? `max="${f.max}"` : '',
-      f.step !== undefined ? `step="${f.step}"` : 'step="any"',
+      Number.isFinite(f.min) ? `min="${f.min}"` : '',
+      Number.isFinite(f.max) ? `max="${f.max}"` : '',
+      Number.isFinite(f.step) ? `step="${f.step}"` : 'step="any"',
     ].filter(Boolean).join(' ');
     return `<div class="cfg-row">
       <label class="cfg-label" for="${id}">${escapeHtml(f.label)}</label>
       <div class="cfg-control">
         <input type="number" class="input-num" id="${id}" ${attrs}
                data-cfg-key="${escapeHtml(f.key)}" data-cfg-type="number"
-               value="${f.value ?? ''}">
-        ${f.min !== undefined && f.max !== undefined
+               value="${Number.isFinite(f.value) ? f.value : ''}">
+        ${Number.isFinite(f.min) && Number.isFinite(f.max)
           ? `<span class="cfg-range">${f.min} ~ ${f.max}</span>` : ''}
       </div>
     </div>`;
@@ -681,8 +753,8 @@ function renderConfigField(f, modId) {
     return `<div class="cfg-row">
       <div class="cfg-label">${escapeHtml(f.label)}</div>
       <div class="cfg-control">
-        <span class="d-key">${escapeHtml(hk || '未设置')}</span>
-        <span class="cfg-note">游戏内可改</span>
+        <span class="d-key">${escapeHtml(hk || t('未设置'))}</span>
+        <span class="cfg-note">${t('游戏内可改')}</span>
       </div>
     </div>`;
   }
@@ -747,7 +819,7 @@ function vkName(code) {
 
 /** 收集表单里的值 */
 function collectConfigValues(formEl) {
-  const out = {};
+  const out = Object.create(null);
   formEl.querySelectorAll('[data-cfg-key]').forEach(el => {
     const key = el.dataset.cfgKey;
     const type = el.dataset.cfgType;
@@ -812,18 +884,18 @@ async function doImport(paths) {
 }
 
 async function runImport(paths, onDup) {
-  appendLog(`── 导入 ${paths.length} 项（重复处理：${
-    onDup === 'skip' ? '跳过' : onDup === 'replace' ? '覆盖' : '保留两份'
-  }）──`);
+  appendLog(t('── 导入 {0} 项（重复处理：{1}）──', paths.length,
+    onDup === 'skip' ? t('跳过') : onDup === 'replace' ? t('覆盖') : t('保留两份')
+  ));
   try {
     const r = await api.importFromPaths({ paths, onDup });
     await loadMods();
 
-    if (r.imported.length) toast(`导入 ${r.imported.length} 个 Mod`, 'ok');
-    if (r.skipped.length) toast(`跳过 ${r.skipped.length} 个已存在的`, 'info');
+    if (r.imported.length) toast(t('导入 {0} 个 Mod', r.imported.length), 'ok');
+    if (r.skipped.length) toast(t('跳过 {0} 个已存在的', r.skipped.length), 'info');
     if (r.errors.length) toast(r.errors[0].error, 'err');
     if (!r.imported.length && !r.skipped.length && !r.errors.length) {
-      toast('没有识别到 Mod', 'err');
+      toast(t('没有识别到 Mod'), 'err');
     }
   } catch (e) {
     toast(e.message, 'err');
@@ -840,19 +912,19 @@ function askDuplicate(dups) {
     const foot = $('dupFoot');
 
     $('dupTitle').textContent = dups.length === 1
-      ? '这个 Mod 已经存在'
-      : `${dups.length} 个 Mod 已经存在`;
+      ? t('这个 Mod 已经存在')
+      : t('{0} 个 Mod 已经存在', dups.length);
 
     body.innerHTML = dups.map(d => {
       const reasons = [];
       if (d.dup.sameContent) {
-        reasons.push('内容<b>完全一样</b>，可能是同一个 Mod 又拖了一次');
+        reasons.push(t('内容<b>完全一样</b>，可能是同一个 Mod 又拖了一次'));
       } else {
         if (d.dup.sameId) {
-          reasons.push(`功能标识相同（<code>${escapeHtml(d.dup.sameId.id)}</code>），同时启用可能互相冲突`);
+          reasons.push(t('功能标识相同（<code>{0}</code>），同时启用可能互相冲突', escapeHtml(d.dup.sameId.id)));
         }
         if (d.dup.sameName) {
-          reasons.push('文件夹名相同');
+          reasons.push(t('文件夹名相同'));
         }
       }
       return `<div class="dup-item">
@@ -866,23 +938,23 @@ function askDuplicate(dups) {
     foot.innerHTML = `
       <button class="modal-opt" data-choice="rename">
         <div>
-          <div class="opt-main">保留两份（会自动改名）</div>
-          <div class="opt-desc">新的一份名字后面加 (2)、(3)。适合两个版本都想留的情况。</div>
+          <div class="opt-main">${t('保留两份（会自动改名）')}</div>
+          <div class="opt-desc">${t('新的一份名字后面加 (2)、(3)。适合两个版本都想留的情况。')}</div>
         </div>
       </button>
       <button class="modal-opt" data-choice="replace">
         <div>
-          <div class="opt-main">覆盖旧的</div>
-          <div class="opt-desc">删掉原来的，用这次导入的替换。适合更新到新版本。</div>
+          <div class="opt-main">${t('覆盖旧的')}</div>
+          <div class="opt-desc">${t('删掉原来的，用这次导入的替换。适合更新到新版本。')}</div>
         </div>
       </button>
       <button class="modal-opt" data-choice="skip">
         <div>
-          <div class="opt-main">${isExact ? '跳过（推荐）' : '跳过'}</div>
-          <div class="opt-desc">不导入，保持现状。</div>
+          <div class="opt-main">${isExact ? t('跳过（推荐）') : t('跳过')}</div>
+          <div class="opt-desc">${t('不导入，保持现状。')}</div>
         </div>
       </button>
-      <button class="modal-cancel" data-choice="cancel">取消本次导入</button>
+      <button class="modal-cancel" data-choice="cancel">${t('取消本次导入')}</button>
     `;
 
     $('dupMask').classList.add('on');
@@ -915,7 +987,7 @@ $('btnImport').addEventListener('click', async () => {
 $('btnOpenRepo').addEventListener('click', async () => {
   try {
     await api.repoOpen();
-    toast('已打开 Mod 仓库', 'ok');
+    toast(t('已打开 Mod 仓库'), 'ok');
   } catch (e) {
     toast(e.message, 'err');
   }
@@ -924,11 +996,11 @@ $('btnOpenRepo').addEventListener('click', async () => {
 $('btnReload').addEventListener('click', async () => {
   const btn = $('btnReload');
   btn.disabled = true;
-  appendLog('── 重载 Mod ──');
+  appendLog(t('── 重载 Mod ──'));
   try {
     const r = await api.reloadMods();
     appendLog(r.ok ? `✓ ${r.detail}` : `✗ ${r.detail}`);
-    toast(r.ok ? `已发送 ${r.key}` : r.detail, r.ok ? 'ok' : 'err');
+    toast(r.ok ? t('已发送 {0}', r.key) : r.detail, r.ok ? 'ok' : 'err');
   } catch (e) {
     appendLog('✗ ' + e.message);
     toast(e.message, 'err');
@@ -955,23 +1027,8 @@ window.addEventListener('focus', async () => {
   } catch { /* ignore */ }
 });
 
-// 以管理员身份运行时，Windows 的 UIPI 会拦截来自普通权限 explorer.exe 的拖放消息，
-// 表现为完全无法拖入。这是系统安全机制，程序侧绕不过去。
-let _elevated = null;
-async function isElevated() {
-  if (_elevated === null) {
-    try { _elevated = await api.isElevated(); } catch { _elevated = false; }
-  }
-  return _elevated;
-}
-
 window.addEventListener('dragenter', async (e) => {
   if (!e.dataTransfer || !Array.from(e.dataTransfer.types).includes('Files')) return;
-
-  if (await isElevated()) {
-    toast('当前是管理员模式，Windows 会拦截拖入。请用「导入 Mod」按钮', 'err');
-    return;
-  }
 
   dragDepth++;
   $('dropOverlay').classList.add('on');
@@ -992,15 +1049,10 @@ window.addEventListener('drop', async (e) => {
   dragDepth = 0;
   $('dropOverlay').classList.remove('on');
 
-  if (await isElevated()) {
-    toast('当前是管理员模式，Windows 会拦截拖入。请用「导入 Mod」按钮', 'err');
-    return;
-  }
-
-  const files = Array.from(e.dataTransfer.files || []);
-  const paths = files.map(f => api.pathForFile(f)).filter(Boolean);
+  const files = Array.from(e.dataTransfer.files || []).slice(0, 50);
+  const paths = (await Promise.all(files.map(f => api.pathForFile(f)))).filter(Boolean);
   if (!paths.length) {
-    toast('拿不到文件路径，请用「导入 Mod」按钮', 'err');
+    toast(t('拿不到文件路径，请用「导入 Mod」按钮'), 'err');
     return;
   }
   await doImport(paths);
@@ -1039,8 +1091,8 @@ async function doLaunch(mode) {
   if (mode === 'plain') {
     try {
       const r = await api.launchGame(state.gameDir);
-      appendLog(`游戏已启动 (PID ${r.pid})`);
-      toast('游戏启动中…', 'ok');
+      appendLog(t('游戏已启动 (PID {0})', r.pid));
+      toast(t('游戏启动中…'), 'ok');
     } catch (e) {
       toast(e.message, 'err');
     }
@@ -1052,15 +1104,15 @@ async function doLaunch(mode) {
   // direct-lua 显式带 AzurLua；direct 走设置里的默认值
   const useLua = mode === 'direct-lua'
     ? true
-    : (mode === 'direct' ? savedSettings.defaultUseAzurLua !== false : false);
+    : (mode === 'direct' ? savedSettings.defaultUseAzurLua === true : false);
 
   // ── 先做分步诊断，失败就停在这里，把问题指清楚 ──
-  appendLog(`── 启动检查${useLua ? '（含 AzurLua）' : ''} ──`);
+  appendLog(t('── 启动检查{0} ──', useLua ? t('（含 AzurLua）') : ''));
   let chk;
   try {
     chk = await api.launchCheck({ gameDir: state.gameDir, useAzurLua: useLua });
   } catch (e) {
-    toast('检查失败：' + e.message, 'err');
+    toast(t('检查失败：') + e.message, 'err');
     return;
   }
 
@@ -1072,54 +1124,43 @@ async function doLaunch(mode) {
   if (!chk.canStart) {
     const f = chk.firstFail;
     appendLog('');
-    appendLog(`卡在：${f.name}`);
-    if (f.fix) appendLog(`做法：${f.fix}`);
-    toast(`${f.name}：${f.detail}`, 'err');
+    appendLog(t('卡在：{0}', f.name));
+    if (f.fix) appendLog(t('做法：{0}', f.fix));
+    toast(t('{0}：{1}', f.name, f.detail), 'err');
     return;
   }
 
   // ── 真正启动 ──
   appendLog('');
-  appendLog('── 启动并注入 ──');
-  toast('正在启动，请稍等…');
+  appendLog(t('── 启动并注入 ──'));
+  toast(t('正在启动，请稍等…'));
 
   // 注入要 5-10 秒，界面上给个明确状态，别让人以为死了
   const btn = $('btnLaunch');
   const oldText = btn.innerHTML;
   btn.disabled = true;
-  btn.innerHTML = '<span class="spin"></span> 启动中…';
-
-  const tips = [
-    '等待 UAC 授权…',
-    '创建游戏进程…',
-    '注入加载器…',
-    '游戏启动中…',
-  ];
-  let ti = 0;
-  const tipTimer = setInterval(() => {
-    if (ti < tips.length) {
-      appendLog(tips[ti++]);
-    }
-  }, 2500);
+  btn.innerHTML = '<span class="spin"></span> ' + t('启动中…');
 
   try {
     const r = await api.launchInjected({ gameDir: state.gameDir, useAzurLua: useLua });
     if (!r.ok) {
+      if (r.detail) appendLog(r.detail);
       const msg = r.blockers && r.blockers.length
-        ? r.blockers.map(b => b.title).join('；')
-        : String(r.error || '').split('\n')[0];
+        ? r.blockers.map(b => b.title).join(t('；'))
+        : r.detail || String(r.error || '').split('\n')[0];
       toast(msg, 'err');
-      if (r.blockers) r.blockers.forEach(b => appendLog(`✗ ${b.title}：${b.detail}`));
       return;
     }
-    if (r.alive) toast(`注入成功 PID ${r.pid}`, 'ok');
-    else toast('注入完成但游戏已退出', 'err');
-    if (r.detail) appendLog(r.detail);
+    const failedExtras = r.injection?.extras?.filter(module => module.error) || [];
+    if (failedExtras.length) {
+      toast(t('游戏已启动，但附加模块加载失败：{0}', failedExtras.map(module => module.file).join(', ')), 'err');
+    } else {
+      toast(t('游戏进程正在运行（PID {0}）', r.pid), 'ok');
+    }
   } catch (e) {
     toast(e.message, 'err');
     appendLog('✗ ' + e.message);
   } finally {
-    clearInterval(tipTimer);
     btn.disabled = false;
     btn.innerHTML = oldText;
   }
@@ -1127,47 +1168,15 @@ async function doLaunch(mode) {
 
 // ── 设置 ─────────────────────────────────────
 
-const DEFAULT_SETTINGS = {
-  launchArgs: '-dx11 -start=azurpromilia_launcher',
-  verifyMs: 8000,
-  defaultUseAzurLua: true,
-  deployBeforeLaunch: true,
-  autoCleanGameDir: false,
-  launchMode: 'direct',
-  loaderDll: '',
-  azurLuaDll: '',
-  debugLog: false,
-  theme: 'warm',
-  rememberWindow: true,
-  hotkeyShow: 'CommandOrControl+Shift+M',
-  hotkeyLaunch: 'CommandOrControl+Shift+G',
-};
-
-let savedSettings = { ...DEFAULT_SETTINGS };
-
-const LAUNCH_MODE_HINTS = {
-  direct: '直接启动游戏并挂起注入，游戏加载最快',
-  launcher: '先打开官方启动器，你在里面点「开始游戏」后再注入',
-};
+let savedSettings = {};
 
 async function loadSettings() {
   const st = await api.loadState();
-  savedSettings = { ...DEFAULT_SETTINGS, ...(st.settings || {}) };
+  savedSettings = st.settings || {};
   const S = savedSettings;
 
-  $('setLaunchMode').value = S.launchMode || 'direct';
-  $('launchModeHint').textContent = LAUNCH_MODE_HINTS[S.launchMode] || LAUNCH_MODE_HINTS.direct;
-
-  $('setUseAzurLua').checked = S.defaultUseAzurLua !== false;
-  $('setDeployBefore').checked = S.deployBeforeLaunch !== false;
-  $('setAutoClean').checked = !!S.autoCleanGameDir;
+  $('setUseAzurLua').checked = S.defaultUseAzurLua === true;
   $('setVerifyMs').value = S.verifyMs || 8000;
-  $('setLaunchArgs').value = S.launchArgs || DEFAULT_SETTINGS.launchArgs;
-
-  $('setLoaderPath').textContent = S.loaderDll || '（内置）';
-  $('setLoaderPath').title = S.loaderDll || '';
-  $('setLuaPath').textContent = S.azurLuaDll || '（内置）';
-  $('setLuaPath').title = S.azurLuaDll || '';
 
   $('setDebugLog').checked = !!S.debugLog;
   $('setTheme').value = S.theme || 'warm';
@@ -1192,31 +1201,20 @@ async function refreshCacheInfo() {
   try {
     const c = await api.cacheInfo();
     $('setCacheInfo').textContent = c.count
-      ? `${c.count} 个文件，${fmtBytes(c.bytes)}`
-      : '空';
+      ? t('{0} 个文件，{1}', c.count, fmtBytes(c.bytes))
+      : t('空');
   } catch { /* ignore */ }
 }
 
 async function saveSettings(patch) {
-  const st = await api.loadState();
-  st.settings = { ...DEFAULT_SETTINGS, ...(st.settings || {}), ...patch };
-  await api.saveState(st);
-  savedSettings = st.settings;
-  toast('已保存', 'ok');
+  try {
+    savedSettings = await api.saveState(patch);
+    toast(t('已保存'), 'ok');
+  } catch (error) { toast(error.message, 'err'); }
 }
-
-// 启动方式
-$('setLaunchMode').addEventListener('change', (e) => {
-  $('launchModeHint').textContent = LAUNCH_MODE_HINTS[e.target.value] || '';
-  saveSettings({ launchMode: e.target.value });
-});
 
 $('setUseAzurLua').addEventListener('change', (e) =>
   saveSettings({ defaultUseAzurLua: e.target.checked }));
-$('setDeployBefore').addEventListener('change', (e) =>
-  saveSettings({ deployBeforeLaunch: e.target.checked }));
-$('setAutoClean').addEventListener('change', (e) =>
-  saveSettings({ autoCleanGameDir: e.target.checked }));
 
 $('setVerifyMs').addEventListener('change', (e) => {
   let n = parseInt(e.target.value, 10);
@@ -1226,58 +1224,12 @@ $('setVerifyMs').addEventListener('change', (e) => {
   saveSettings({ verifyMs: n });
 });
 
-$('setLaunchArgs').addEventListener('change', (e) => {
-  const v = e.target.value.trim();
-  if (!v) {
-    e.target.value = DEFAULT_SETTINGS.launchArgs;
-    return saveSettings({ launchArgs: DEFAULT_SETTINGS.launchArgs });
-  }
-  if (!v.includes('-start=')) {
-    toast('警告：缺少 -start=，游戏可能弹「请使用启动器」', 'err');
-  }
-  saveSettings({ launchArgs: v });
-});
-
-$('btnResetArgs').addEventListener('click', () => {
-  $('setLaunchArgs').value = DEFAULT_SETTINGS.launchArgs;
-  saveSettings({ launchArgs: DEFAULT_SETTINGS.launchArgs });
-});
-
-// 加载器路径
-$('btnPickLoader').addEventListener('click', async () => {
-  const p = await api.pickDll('选择主加载器 DLL');
-  if (!p) return;
-  $('setLoaderPath').textContent = p;
-  $('setLoaderPath').title = p;
-  saveSettings({ loaderDll: p });
-});
-
-$('btnResetLoader').addEventListener('click', () => {
-  $('setLoaderPath').textContent = '（内置）';
-  $('setLoaderPath').title = '';
-  saveSettings({ loaderDll: '' });
-});
-
-$('btnPickLua').addEventListener('click', async () => {
-  const p = await api.pickDll('选择 AzurLua 引导 DLL');
-  if (!p) return;
-  $('setLuaPath').textContent = p;
-  $('setLuaPath').title = p;
-  saveSettings({ azurLuaDll: p });
-});
-
-$('btnResetLua').addEventListener('click', () => {
-  $('setLuaPath').textContent = '（内置）';
-  $('setLuaPath').title = '';
-  saveSettings({ azurLuaDll: '' });
-});
-
 // 调试
 $('setDebugLog').addEventListener('change', async (e) => {
   const on = e.target.checked;
   try {
     await api.setDebugLog(on);
-    saveSettings({ debugLog: on });
+    savedSettings.debugLog = on;
   } catch (err) {
     toast(err.message, 'err');
     e.target.checked = !on;
@@ -1287,7 +1239,7 @@ $('setDebugLog').addEventListener('change', async (e) => {
 $('btnOpenLogDir').addEventListener('click', async () => {
   try {
     const eng = await api.inspectEngine();
-    await api.openFolder(eng.dir);
+    await api.openEngine();
   } catch (e) { toast(e.message, 'err'); }
 });
 
@@ -1310,11 +1262,11 @@ $('setHotkeyLaunch').addEventListener('change', (e) =>
 
 // 数据
 $('btnClearCache').addEventListener('click', async () => {
-  if (!confirm('清空着色器缓存？下次启动会重新生成，首次加载会稍慢。')) return;
+  if (!confirm(t('清空着色器缓存？下次启动会重新生成，首次加载会稍慢。'))) return;
   try {
     const r = await api.clearCache();
     await refreshCacheInfo();
-    toast(`已清理 ${r.removed} 个文件，释放 ${fmtBytes(r.freedBytes)}`, 'ok');
+    toast(t('已清理 {0} 个文件，释放 {1}', r.removed, fmtBytes(r.freedBytes)), 'ok');
   } catch (e) {
     toast(e.message, 'err');
   }
@@ -1323,7 +1275,7 @@ $('btnClearCache').addEventListener('click', async () => {
 $('btnExportCfg').addEventListener('click', async () => {
   try {
     const p = await api.exportConfig();
-    if (p) toast('已导出到 ' + p, 'ok');
+    if (p) toast(t('已导出到 ') + p, 'ok');
   } catch (e) {
     toast(e.message, 'err');
   }
@@ -1334,7 +1286,7 @@ $('btnImportCfg').addEventListener('click', async () => {
     const r = await api.importConfig();
     if (r) {
       await loadSettings();
-      toast('已导入设置', 'ok');
+      toast(t('已导入设置'), 'ok');
     }
   } catch (e) {
     toast(e.message, 'err');
@@ -1346,24 +1298,27 @@ $('btnSetOpenData').addEventListener('click', () => api.openDataDir());
 $('btnSetOpenEngine').addEventListener('click', async () => {
   try {
     const eng = await api.inspectEngine();
-    await api.openFolder(eng.dir);
+    await api.openEngine();
   } catch (e) { toast(e.message, 'err'); }
 });
 
 $('btnSetRedeploy').addEventListener('click', async () => {
-  appendLog('── 重新部署全部 Mod ──');
+  appendLog(t('── 重新部署全部 Mod ──'));
   try {
     const r = await api.repoDeploy();
     await loadMods();
-    toast(`已部署 ${r.deployed.length} 个`, 'ok');
+    toast(t('已部署 {0} 个', r.deployed.length), 'ok');
   } catch (e) {
     toast(e.message, 'err');
   }
 });
 
 $('btnSetReset').addEventListener('click', async () => {
-  if (!confirm('恢复默认设置？不影响 Mod 文件。')) return;
-  await saveSettings(DEFAULT_SETTINGS);
+  if (!confirm(t('恢复默认设置？不影响 Mod 文件。'))) return;
+  await saveSettings({
+    verifyMs: 8000, defaultUseAzurLua: false, debugLog: false,
+    theme: 'warm', rememberWindow: true, hotkeyShow: 'CommandOrControl+Shift+M', hotkeyLaunch: '',
+  });
   await loadSettings();
 });
 
@@ -1386,13 +1341,13 @@ async function loadConflicts() {
     setConflictBadge(items);
 
     if (!items.length) {
-      summary.textContent = `检查了 ${r.enabled} 个已启用的 Mod，没有发现问题`;
+      summary.textContent = t('检查了 {0} 个已启用的 Mod，没有发现问题', r.enabled);
       host.innerHTML = `<div class="empty-state">
         <div class="empty-icon">
           <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.5"/><path d="M8 12.5l2.5 2.5L16 9.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
-        <p>没有冲突</p>
-        <span class="muted">${r.enabled} 个已启用的 Mod 之间没有发现问题</span>
+        <p>${t('没有冲突')}</p>
+        <span class="muted">${t('{0} 个已启用的 Mod 之间没有发现问题', r.enabled)}</span>
       </div>`;
       return;
     }
@@ -1401,26 +1356,26 @@ async function loadConflicts() {
     const warnCount = items.filter(i => i.severity !== 'error' && i.severity !== 'info').length;
     const infoCount = items.filter(i => i.severity === 'info').length;
     summary.textContent = [
-      errCount ? `${errCount} 个冲突` : '',
-      warnCount ? `${warnCount} 个警告` : '',
-      infoCount ? `${infoCount} 条提示` : '',
-      `（检查了 ${r.enabled} 个已启用的 Mod）`,
-    ].filter(Boolean).join('，');
+      errCount ? t('{0} 个冲突', errCount) : '',
+      warnCount ? t('{0} 个警告', warnCount) : '',
+      infoCount ? t('{0} 条提示', infoCount) : '',
+      t('（检查了 {0} 个已启用的 Mod）', r.enabled),
+    ].filter(Boolean).join(t('，'));
 
     host.innerHTML = items.map(it => {
       // 三档：error（真冲突）/ warn（需要注意）/ info（只是提示）
       const sev = it.severity === 'error' ? 'err'
                 : it.severity === 'info' ? 'info'
                 : 'warn';
-      const sevLabel = sev === 'err' ? '冲突' : sev === 'info' ? '提示' : '警告';
+      const sevLabel = sev === 'err' ? t('冲突') : sev === 'info' ? t('提示') : t('警告');
       const kindLabel = {
-        'same-id': '标识重复',
-        'same-hotkey': '快捷键重复',
-        'same-class': '同时修改同一对象',
-        'same-hash': '改了同一块几何',
-        'same-shader': '共用着色器',
-        'scan-warning': '扫描异常',
-      }[it.kind] || '冲突';
+        'same-id': t('标识重复'),
+        'same-hotkey': t('快捷键重复'),
+        'same-class': t('同时修改同一对象'),
+        'same-hash': t('改了同一块几何'),
+        'same-shader': t('共用着色器'),
+        'scan-warning': t('扫描异常'),
+      }[it.kind] || t('冲突');
 
       // 涉及的 Mod 名字单独突出显示。
       // 防御：data.names / it.mods 都可能是空甚至不是数组（scan-warning 就是空数组），
@@ -1436,11 +1391,11 @@ async function loadConflicts() {
       // 涉及的字段/键/类
       let targetHtml = '';
       if (it.data && it.data.cls) {
-        targetHtml = `<div class="cf-target"><span class="cf-target-label">游戏对象</span><code>${escapeHtml(it.data.cls)}</code></div>`;
+        targetHtml = `<div class="cf-target"><span class="cf-target-label">${t('游戏对象')}</span><code>${escapeHtml(it.data.cls)}</code></div>`;
       } else if (it.data && it.data.key) {
-        targetHtml = `<div class="cf-target"><span class="cf-target-label">按键</span><code>${escapeHtml(it.data.key)}</code></div>`;
+        targetHtml = `<div class="cf-target"><span class="cf-target-label">${t('按键')}</span><code>${escapeHtml(it.data.key)}</code></div>`;
       } else if (it.data && it.data.id) {
-        targetHtml = `<div class="cf-target"><span class="cf-target-label">标识</span><code>${escapeHtml(it.data.id)}</code></div>`;
+        targetHtml = `<div class="cf-target"><span class="cf-target-label">${t('标识')}</span><code>${escapeHtml(it.data.id)}</code></div>`;
       }
 
       return `<div class="cf-item ${sev}">
@@ -1448,29 +1403,29 @@ async function loadConflicts() {
           <span class="cf-badge ${sev}">${sevLabel}</span>
           <span class="cf-kind">${escapeHtml(kindLabel)}</span>
         </div>
-        <div class="cf-title">${escapeHtml(it.title || '未命名冲突')}</div>
+        <div class="cf-title">${escapeHtml(it.title || t('未命名冲突'))}</div>
         ${namesHtml}
         <div class="cf-detail">${escapeHtml(it.detail || '')}</div>
         ${targetHtml}
-        ${it.advice ? `<div class="cf-advice"><b>怎么做：</b>${escapeHtml(it.advice)}</div>` : ''}
+        ${it.advice ? `<div class="cf-advice"><b>${t('怎么做：')}</b>${escapeHtml(it.advice)}</div>` : ''}
       </div>`;
     }).join('');
   } catch (e) {
-    summary.textContent = '检查失败';
+    summary.textContent = t('检查失败');
     host.innerHTML = `<p class="muted">${escapeHtml(e.message)}</p>`;
   }
 }
 
 $('btnRecheckConflicts').addEventListener('click', async () => {
-  $('conflictList').innerHTML = '<p class="muted">检查中…</p>';
+  $('conflictList').innerHTML = `<p class="muted">${t('检查中…')}</p>`;
   await loadMods();
   await loadConflicts();
 });
 
 $('btnRunDiag').addEventListener('click', async () => {
-  if (!state.gameDir) return toast('请先选择游戏 exe', 'err');
+  if (!state.gameDir) return toast(t('请先选择游戏 exe'), 'err');
   const host = $('diagList');
-  host.innerHTML = '<p class="muted">检查中…</p>';
+  host.innerHTML = `<p class="muted">${t('检查中…')}</p>`;
 
   try {
     const checks = await api.diagnose(state.gameDir);
@@ -1542,7 +1497,7 @@ function bindDocBtn(id, kind) {
   el.addEventListener('click', async () => {
     try {
       const r = await api.openDoc(kind);
-      if (!r || !r.ok) toast(r && r.detail ? r.detail : '打不开文件', 'err');
+      if (!r || !r.ok) toast(r && r.detail ? r.detail : t('打不开文件'), 'err');
     } catch (err) {
       toast(err.message, 'err');
     }

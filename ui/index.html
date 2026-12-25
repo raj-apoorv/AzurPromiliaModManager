@@ -2,17 +2,9 @@
 <html lang="zh-CN" data-theme="warm">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' file:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; frame-src 'none'">
 <title>Azur Mod Manager</title>
-<script>
-  // 在 CSS 应用前就定好主题，避免首帧闪烁
-  (function () {
-    try {
-      var t = localStorage.getItem('amm-theme');
-      document.documentElement.setAttribute('data-theme', t === 'cool' ? 'cool' : 'warm');
-    } catch (e) {}
-  })();
-</script>
+<script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -115,7 +107,7 @@
             <div class="li-hint">不确定选哪个？看 Mod 卡片左上角：<b>AZURLUA</b> 的选第二项，<b>3DMIGOTO</b> 的选第一项。</div>
             <button class="launch-item" data-mode="direct">
               <div class="li-title">启动并注入 <span class="li-tag">外观 Mod</span></div>
-              <div class="li-desc">只加载改模型/贴图的 Mod。启动时会弹一次 UAC，要点「是」</div>
+              <div class="li-desc">只加载改模型或贴图的 Mod。以普通用户身份启动。</div>
             </button>
             <button class="launch-item" data-mode="direct-lua">
               <div class="li-title">启动并注入 + AzurLua <span class="li-tag warn">兼容全部</span></div>
@@ -172,7 +164,7 @@
           <div class="empty-steps">
             <div class="empty-step"><b>1</b> 拖进来</div>
             <div class="empty-step"><b>2</b> 点「启动游戏」</div>
-            <div class="empty-step"><b>3</b> UAC 弹窗点「是」</div>
+            <div class="empty-step"><b>3</b> 只启用可信的 Mod</div>
           </div>
         </div>
       </div>
@@ -296,23 +288,12 @@
         <span class="tip-icon">
           <svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M12 16v-4.5M12 8.2v.4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
         </span>
-        <span class="tip-text">不确定的地方保持默认即可。带「高级」标记的选项改错了可能启动失败，右侧可重置。</span>
+        <span class="tip-text">只加载内置并校验过的引擎文件。新导入的 Mod 默认停用。</span>
       </div>
 
       <div class="panel">
         <div class="panel-head"><div class="label-main">启动</div></div>
 
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">启动方式</div>
-            <div class="label-sub" id="launchModeHint">直接启动游戏并挂起注入</div>
-          </div>
-          <div class="panel-control">
-            <select class="input-select" id="setLaunchMode">
-              <option value="direct">直接启动并注入（推荐）</option>
-              <option value="launcher">经由官方启动器</option>
-            </select>
-          </div>
         </div>
 
         <div class="panel-row">
@@ -325,24 +306,6 @@
           </div>
         </div>
 
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">启动前同步 Mod</div>
-            <div class="label-sub">把 mods\ 仓库部署到引擎。关掉后，新导入的 Mod 要手动部署才会生效</div>
-          </div>
-          <div class="panel-control">
-            <label class="switch"><input type="checkbox" id="setDeployBefore"><span class="track"></span></label>
-          </div>
-        </div>
-
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">自动清理游戏目录</div>
-            <div class="label-sub">启动前自动移走游戏目录里的外来 DLL。不确定就关着，用「运行环境」页手动清理</div>
-          </div>
-          <div class="panel-control">
-            <label class="switch"><input type="checkbox" id="setAutoClean"><span class="track"></span></label>
-          </div>
         </div>
 
         <div class="panel-row">
@@ -358,45 +321,8 @@
       </div>
 
       <div class="panel">
-        <div class="panel-head"><div class="label-main">加载器文件</div></div>
-
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">主加载器 DLL</div>
-            <div class="label-sub" id="loaderDllHint">留空使用内置的 d3d11.dll</div>
-          </div>
-          <div class="panel-control">
-            <span class="path-mini" id="setLoaderPath">（内置）</span>
-            <button class="btn btn-ghost btn-sm" id="btnPickLoader">选择</button>
-            <button class="btn btn-ghost btn-sm" id="btnResetLoader">重置</button>
-          </div>
-        </div>
-
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">AzurLua DLL</div>
-            <div class="label-sub" id="luaDllHint">留空使用内置的 AzurLuaBootstrap.dll</div>
-          </div>
-          <div class="panel-control">
-            <span class="path-mini" id="setLuaPath">（内置）</span>
-            <button class="btn btn-ghost btn-sm" id="btnPickLua">选择</button>
-            <button class="btn btn-ghost btn-sm" id="btnResetLua">重置</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="panel">
         <div class="panel-head"><div class="label-main">高级</div></div>
 
-        <div class="panel-row">
-          <div class="panel-label">
-            <div class="label-main">启动参数</div>
-            <div class="label-sub">传给游戏 exe 的命令行。删掉 -start= 会弹「请使用启动器」</div>
-          </div>
-          <div class="panel-control">
-            <input type="text" class="input-text" id="setLaunchArgs" spellcheck="false">
-            <button class="btn btn-ghost btn-sm" id="btnResetArgs">重置</button>
-          </div>
         </div>
 
         <div class="panel-row">
@@ -467,6 +393,16 @@
               <option value="warm">暖色（浅）</option>
               <option value="cool">赛博（深）</option>
             </select>
+          </div>
+        </div>
+
+        <div class="panel-row">
+          <div class="panel-label">
+            <label class="label-main" for="setLanguage">界面语言 / Language</label>
+            <div class="label-sub">切换后界面会重新加载</div>
+          </div>
+          <div class="panel-control">
+            <select class="input-select" id="setLanguage"></select>
           </div>
         </div>
 
@@ -581,7 +517,7 @@
         <div class="about-block">
           <h3>需要知道的事</h3>
           <ul>
-            <li>注入需要管理员权限，每次启动都会弹一次 UAC</li>
+            <li>管理器以普通用户身份启动游戏。需要管理员权限的游戏请用官方启动器。</li>
             <li>游戏更新后，加载器或 AzurLua 可能需要跟着更新，否则 Mod 不生效</li>
             <li>蓝色星原是在线游戏，第三方模块的使用需要你自己判断风险</li>
             <li>本工具不做修改数值、自动战斗一类的事，只改渲染与界面</li>
