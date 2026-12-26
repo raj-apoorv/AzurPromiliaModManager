@@ -608,6 +608,7 @@
   "安装": "Install",
   "已恢复原文件。": "Original files restored.",
   "替换 Mod 已安装。": "Replacement mod installed.",
+  "替换 Mod 已安装。跳过了 {0} 个不存在的等效资源路径。": "Replacement mod installed. Skipped {0} alternate locations absent from this game folder.",
   "正在恢复原文件…": "Restoring original files…",
   "正在备份并替换游戏文件…": "Backing up and replacing game files…",
   "目标文件（{0}）": "Target files ({0})",

@@ -80,7 +80,7 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'push' && github.event.before == 'ca2154387ea70fa781ce4d8bb49e358c9be40280'
+    if: github.event_name == 'push' && github.event.before == '22dbd7f842e4e59d6b681722e566411998fa42eb'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -95,8 +95,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release_tag='v0.1.3-en.4'
-          zip='AzurModManager-v0.1.3-en.4-Windows-x64.zip'
+          release_tag='v0.1.3-en.5'
+          zip='AzurModManager-v0.1.3-en.5-Windows-x64.zip'
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
           [[ "$EXPECTED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$zip"
@@ -116,10 +116,12 @@ jobs:
 
           If the game files required by a replacement mod are missing, the installer reports the selected game folder, missing paths, and expected resource build when known. No game files are changed when this check fails.
 
+          Replacement mods can list equivalent locations for the same resource. If the manifest lists the same .r filename and the same original and replacement hashes, installation uses the listed copies that exist and pass verification. Backups and uninstall cover the locations the manager actually replaced.
+
           The original JP launch and UAC helper are included. The original administrator-helper security finding still applies. Windows CI verified the package, the original launch files, and replacement installs and restores against sample files. Live JP launch was not tested for this build.
           EOF
 
           gh release create "$release_tag" "$zip" "$zip.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'Azur Mod Manager v0.1.3-en.4 – Missing resource diagnostics' \
+            --title 'Azur Mod Manager v0.1.3-en.5 – Alternate resource locations' \
             --notes-file release-notes.md --prerelease --latest=false

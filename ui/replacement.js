@@ -74,8 +74,10 @@
           result(await api.uninstall(mod.id));
           status(t('已恢复原文件。'));
         } else {
-          result(await api.install(mod.id));
-          status(t('替换 Mod 已安装。'));
+          const install = result(await api.install(mod.id));
+          status(install.skippedLocations
+            ? t('替换 Mod 已安装。跳过了 {0} 个不存在的等效资源路径。', install.skippedLocations)
+            : t('替换 Mod 已安装。'));
         }
       } finally {
         await refresh();

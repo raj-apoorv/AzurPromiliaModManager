@@ -15,6 +15,61 @@ const { zipEntry, zipFiles } = require('./check-import-review');
 const digest = value => createHash('sha256').update(value).digest('hex');
 const content = file => fs.readFile(file, 'utf8');
 
+async function checkResourceAlternates(book, temporary, game) {
+  const archive = path.join(temporary, 'alternates.zip');
+  const selection = { kind: 'zip', paths: [archive] };
+  const alternate = 'AzurPromiliaJP_Data/StreamingAssets/.res/default_package/resource.r';
+  const cache = 'AzurPromiliaJP_Data/.res/default_package/BundleFiles/resource.r';
+  const original = 'original resource';
+  const replacement = 'replacement resource';
+  const files = [alternate, cache].map(target => ({
+    path: target, sha256: digest(replacement), originalSha256: digest(original),
+  }));
+  async function importPackage(name, mappings) {
+    await fs.writeFile(archive, zipFiles([
+      ['mod.json', JSON.stringify({ name, files: mappings })],
+      ...files.map(row => ['files/' + row.path, replacement]),
+    ]));
+    const mapped = await inspectPackage(selection);
+    return book.add(selection, { name: mapped.name, rows: mapped.entries });
+  }
+
+  const id = await importPackage('Equivalent resource locations', files);
+  const gameCache = path.join(game, cache);
+  const gameAlternate = path.join(game, alternate);
+  await assert.rejects(book.install(id, game), /Missing original game files \(2\)/);
+  await fs.mkdir(path.dirname(gameCache), { recursive: true });
+  await fs.writeFile(gameCache, 'unexpected local resource');
+  await assert.rejects(book.install(id, game), /original SHA-256 does not match/i);
+  assert.equal(await content(gameCache), 'unexpected local resource');
+  await fs.writeFile(gameCache, original);
+
+  const differentStock = await importPackage('Same name with different original', [
+    { ...files[0], originalSha256: digest('a different original') }, files[1],
+  ]);
+  await assert.rejects(book.install(differentStock, game), /Missing original game files \(1\)/);
+  assert.equal(await content(gameCache), original);
+
+  assert.deepEqual(await book.install(id, game), { skippedLocations: 1 });
+  assert.equal(await content(gameCache), replacement);
+  await assert.rejects(fs.stat(gameAlternate), { code: 'ENOENT' });
+  const active = (await book.list()).find(mod => mod.id === id);
+  assert.deepEqual(active.active.files.map(row => row.target), [cache]);
+  assert.equal(await content(path.join(active.dir, 'backups', active.active.id, 'originals', cache)), original);
+  await book.uninstall(id);
+  assert.equal(await content(gameCache), original);
+  await assert.rejects(fs.stat(gameAlternate), { code: 'ENOENT' });
+
+  await fs.mkdir(path.dirname(gameAlternate), { recursive: true });
+  await fs.writeFile(gameAlternate, original);
+  assert.deepEqual(await book.install(id, game), { skippedLocations: 0 });
+  assert.equal(await content(gameCache), replacement);
+  assert.equal(await content(gameAlternate), replacement);
+  await book.uninstall(id);
+  assert.equal(await content(gameCache), original);
+  assert.equal(await content(gameAlternate), original);
+}
+
 async function checkAPManifest(book, temporary, game, gameA, gameB) {
   const archive = path.join(temporary, 'apmod.zip');
   const selection = { kind: 'zip', paths: [archive] };
@@ -216,6 +271,7 @@ async function check() {
     assert.equal(await content(gameB), 'original B');
 
     await checkAPManifest(book, temporary, game, gameA, gameB);
+    await checkResourceAlternates(book, temporary, game);
 
     await withReplacementLock(async () => {
       await assert.rejects(withReplacementLock(() => {}), /another mod manager/i);

@@ -301,6 +301,8 @@ AP mods use a `mod.json` manifest at the package root or inside a wrapper folder
 
 If installation reports missing originals, use the game folder and missing paths shown in the message to check the selected client. The mod card shows the required resource build when the imported manifest provides one. A mod for a different build may need a compatible version.
 
+An AP manifest may list the same `.r` resource in several game locations. When the file name, replacement SHA-256, and accepted original SHA-256 values are identical, the manager can use the listed copies that are present. Each present copy must pass its hash checks. It backs up and restores the locations it actually replaces.
+
 Close the game, official launcher, and any updater before choosing **Install** or **Uninstall**. Install backs up each original outside the game and verifies any supplied original hash. Uninstall restores the recorded originals and stops if a target has unexpected contents. Mods with overlapping targets must be installed separately. Keep the original backups and records under `replacement_mods` when moving or updating the portable app. If an operation is interrupted, the tab offers **Restore originals**.
 
 A package can include a UTF-8 `replacement-mod.json` manifest at its root or inside a wrapper folder. Source paths are relative to the manifest and target paths are relative to the game directory.
