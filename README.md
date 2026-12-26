@@ -299,6 +299,8 @@ Packages with a supported `mod.json` or `replacement-mod.json` go straight into 
 
 AP mods use a `mod.json` manifest at the package root or inside a wrapper folder. Each entry in `files` uses `path` as both the game-relative destination and the path under the package's `files/` folder. The manager verifies the payload against `sha256` and accepts an original matching `originalSha256` or an author-listed `equivalentOriginalSha256`. It backs up the exact original it finds. Installer scripts and internal bundle metadata are unused.
 
+If installation reports missing originals, use the game folder and missing paths shown in the message to check the selected client. The mod card shows the required resource build when the imported manifest provides one. A mod for a different build may need a compatible version.
+
 Close the game, official launcher, and any updater before choosing **Install** or **Uninstall**. Install backs up each original outside the game and verifies any supplied original hash. Uninstall restores the recorded originals and stops if a target has unexpected contents. Mods with overlapping targets must be installed separately. Keep the original backups and records under `replacement_mods` when moving or updating the portable app. If an operation is interrupted, the tab offers **Restore originals**.
 
 A package can include a UTF-8 `replacement-mod.json` manifest at its root or inside a wrapper folder. Source paths are relative to the manifest and target paths are relative to the game directory.

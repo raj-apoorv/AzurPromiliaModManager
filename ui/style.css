@@ -1862,6 +1862,12 @@ code {
 
 #replacementGame { overflow-wrap: anywhere; }
 #replacementStatus[hidden], #replacementMore[hidden] { display: none; }
+#replacementStatus {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
 #replacementStatus[data-kind="error"] {
   border-color: var(--err-solid);
   color: var(--err);

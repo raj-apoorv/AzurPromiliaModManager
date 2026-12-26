@@ -80,7 +80,7 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'push' && github.event.before == '34e4c87fac1a60bb01d4664a472a73c2222fbd99'
+    if: github.event_name == 'push' && github.event.before == 'ca2154387ea70fa781ce4d8bb49e358c9be40280'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -95,8 +95,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          release_tag='v0.1.3-en.3'
-          zip='AzurModManager-v0.1.3-en.3-Windows-x64.zip'
+          release_tag='v0.1.3-en.4'
+          zip='AzurModManager-v0.1.3-en.4-Windows-x64.zip'
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
           [[ "$EXPECTED_DIGEST" =~ ^[a-f0-9]{64}$ ]]
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$zip"
@@ -114,10 +114,12 @@ jobs:
 
           The Replacement Mods tab reads supported mod.json and replacement-mod.json manifests automatically when importing a ZIP or folder. It verifies declared payload and original hashes. It uses the manifest's whole-file mappings and does not execute any bundled installer. Originals and recovery records stay under replacement_mods beside the app. Retain that directory when updating.
 
+          If the game files required by a replacement mod are missing, the installer reports the selected game folder, missing paths, and expected resource build when known. No game files are changed when this check fails.
+
           The original JP launch and UAC helper are included. The original administrator-helper security finding still applies. Windows CI verified the package, the original launch files, and replacement installs and restores against sample files. Live JP launch was not tested for this build.
           EOF
 
           gh release create "$release_tag" "$zip" "$zip.sha256" \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title 'Azur Mod Manager v0.1.3-en.3 – Automatic mod manifests' \
+            --title 'Azur Mod Manager v0.1.3-en.4 – Missing resource diagnostics' \
             --notes-file release-notes.md --prerelease --latest=false

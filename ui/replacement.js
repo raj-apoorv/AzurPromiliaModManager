@@ -59,6 +59,7 @@
     const installed = mod.phase === 'installed';
     const needsRestore = Boolean(mod.phase) && !installed;
     label.append(node('p', installed ? t('已安装') : needsRestore ? t('需要恢复') : t('未安装'), 'muted'));
+    if (mod.resourceBuild) label.append(node('p', t('此 Mod 所需的资源版本：{0}', mod.resourceBuild), 'muted'));
     if (mod.installedIn) label.append(node('p', mod.installedIn, 'muted'));
 
     const buttonText = installed ? t('卸载') : needsRestore ? t('恢复原文件') : t('安装');

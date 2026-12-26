@@ -51,14 +51,34 @@ async function checkAPManifest(book, temporary, game, gameA, gameB) {
   const mapped = await inspectPackage(selection);
   assert.equal(mapped.manifest, true);
   assert.equal(mapped.name, manifest.name);
+  assert.equal(mapped.resourceBuild, manifest.resourceBuild);
   assert.deepEqual(mapped.entries.map(row => [row.source, row.target]), [
     ['sample/files/data/a.pak', 'data/a.pak'], ['sample/files/data/b.pak', 'data/b.pak'],
   ]);
   assert.equal(mapped.entries[0].replacementSha256, digest('AP replacement A'));
-  const id = await book.add(selection, { name: mapped.name, rows: mapped.entries });
+  const id = await book.add(selection, {
+    name: mapped.name, rows: mapped.entries, resourceBuild: mapped.resourceBuild,
+  });
   const entry = (await book.list()).find(row => row.id === id);
+  assert.equal(entry.resourceBuild, manifest.resourceBuild);
   assert.deepEqual(await fs.readdir(path.join(entry.dir, 'payload')), ['0', '1']);
   assert.equal(await content(gameA), 'original A');
+  await fs.unlink(gameA);
+  await fs.unlink(gameB);
+  const realGameRoot = await fs.realpath(game);
+  await assert.rejects(book.install(id, game), error => {
+    assert.match(error.message, /Missing original game files \(2\)/);
+    assert.ok(error.message.includes(realGameRoot));
+    assert.ok(error.message.includes(manifest.resourceBuild));
+    assert.match(error.message, /data\/a\.pak/);
+    assert.match(error.message, /data\/b\.pak/);
+    return true;
+  });
+  assert.equal((await book.list()).find(row => row.id === id).active, null);
+  await assert.rejects(fs.stat(path.join(entry.dir, 'backups')), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(gameA), { code: 'ENOENT' });
+  await assert.rejects(fs.stat(gameB), { code: 'ENOENT' });
+  await fs.writeFile(gameB, 'original B');
   await fs.writeFile(gameA, 'AP replacement A');
   await assert.rejects(book.install(id, game), /outside this library/);
   await fs.writeFile(gameA, 'repacked A');
